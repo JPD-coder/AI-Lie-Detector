@@ -50,13 +50,22 @@ button{font:inherit;color:inherit}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .stage.has video{display:block}
 .stage.has .empty{display:none}
-.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:16px;color:var(--mute);background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(255,255,255,.025) 3px 4px)}
+.empty{border:0;font:inherit;cursor:pointer;width:100%;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:16px;color:var(--mute);background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(255,255,255,.025) 3px 4px)}
 .empty b{font-family:var(--display);font-size:20px;letter-spacing:.16em;color:var(--white)}
 .empty span{max-width:250px;line-height:1.45}
 .hud{position:absolute;left:6px;top:6px;z-index:2;background:rgba(0,0,0,.6);padding:2px 5px;color:var(--silver)}
 .scan{position:absolute;left:0;right:0;height:1px;background:rgba(255,255,255,.5);box-shadow:0 0 8px #fff;z-index:2;display:none;animation:scan 2.6s linear infinite}
 .stage.live .scan{display:block}
 @keyframes scan{from{top:0}to{top:100%}}
+.menu{position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.96);display:flex;flex-direction:column;justify-content:center;gap:8px;padding:14px}
+.menu[hidden]{display:none}
+.opt{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:11px 14px;border:1px solid var(--dim);background:var(--panel);color:var(--white);font:inherit;text-align:left;cursor:pointer;border-radius:0}
+.opt b{font-weight:600;font-size:14px;letter-spacing:.14em}
+.opt span{font-size:10px;letter-spacing:.06em;color:var(--mute)}
+.opt.main{background:#fff;border-color:#fff;color:#000}
+.opt.main span{color:#444}
+.opt.main b::before{content:"\25CF  ";color:#1fd760}
+.opt.cancel{align-items:center;padding:8px;border-color:var(--line);background:transparent;color:var(--mute);font-size:11px;letter-spacing:.16em}
 .lightb{position:absolute;right:6px;top:6px;z-index:5;background:rgba(0,0,0,.6);border:1px solid var(--dim);padding:4px 7px;cursor:pointer;color:var(--silver)}
 .lightb.on{background:#fff;color:#000;border-color:#fff}
 .lightb[hidden]{display:none}
@@ -65,7 +74,13 @@ button{font:inherit;color:inherit}
 .cap.dim span{font-size:9px;font-weight:400;letter-spacing:.14em;color:var(--silver);text-transform:uppercase}
 </style>
 <section class="stage" id="stage">
-  <div class="empty"><b>NO SIGNAL</b><span>Tap here to record or choose a clip of someone answering a question, face well lit.</span><input class="pick" type="file" id="fileStage" accept="video/*" aria-label="Record or choose a video"></div>
+  <button class="empty" id="emptyBtn" type="button"><b>NO SIGNAL</b><span>Tap to go live, record or choose a clip of someone answering a question, face well lit.</span></button>
+  <div class="menu" id="menu" hidden>
+    <button class="opt main" id="optLive" type="button"><b>LIVE CAMERA</b><span>Read a face in real time</span></button>
+    <div class="opt"><b>RECORD VIDEO</b><span>Film a clip, then read it</span><input class="pick" type="file" id="fileRec" accept="video/*" capture="environment" aria-label="Record a video"></div>
+    <div class="opt"><b>CHOOSE VIDEO</b><span>Pick a saved clip</span><input class="pick" type="file" id="fileStage" accept="video/*" aria-label="Choose a saved video"></div>
+    <button class="opt cancel" id="optCancel" type="button">CANCEL</button>
+  </div>
   <video id="vid" playsinline preload="auto"></video><canvas id="ov"></canvas>
   <div class="hud k" id="hud">SUBJECT 01</div><div class="cap" id="cap" aria-live="off"></div><button class="lightb k" id="lightBtn" type="button" hidden>LIGHT OFF</button><div class="scan"></div>
 </section>
@@ -683,6 +698,19 @@ function startSpeech(){
 }
 function stopSpeech(){ const rec = LV.rec; LV.rec = null; if (rec) { try { rec.stop(); } catch (_) {} } }
 $('liveBtn').addEventListener('click', () => { if (S.live) stopLive(false); else startLive(); });
+/* tap the video box: our own menu, Live camera first */
+const menu = $('menu');
+const openMenu = () => { menu.hidden = false; };
+const closeMenu = () => { menu.hidden = true; };
+$('emptyBtn').addEventListener('click', openMenu);
+$('optCancel').addEventListener('click', e => { e.stopPropagation(); closeMenu(); });
+$('optLive').addEventListener('click', e => { e.stopPropagation(); closeMenu(); startLive(); });
+for (const id of ['fileRec', 'fileStage']) $(id).addEventListener('click', e => { e.stopPropagation(); setTimeout(closeMenu, 300); });
+video.addEventListener('click', () => {
+  if (S.live) return;
+  if (video.getAttribute('src') && !video.paused && !video.ended) { video.pause(); return; }
+  openMenu();
+});
 
 function loadFile(file){
   if (!file) return;
@@ -692,7 +720,7 @@ function loadFile(file){
   video.src = url; video.load();
   setMsg('Loading clip'); startCaptions(file);
 }
-for (const id of ['filePick', 'fileStage']) $(id).addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+for (const id of ['filePick', 'fileStage', 'fileRec']) $(id).addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
 video.addEventListener('loadeddata', () => {
   S.loaded = true; clipNo++;
   $('stage').classList.add('has'); $('playBtn').disabled = false; $('markBtn').disabled = false;
