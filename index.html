@@ -630,11 +630,13 @@ function setMsg(t, warn){ const m = $('msg'); m.textContent = t || BASEMSG; m.cl
 /* fetch a model: the raw binary where the host serves it (GitHub Pages), else the base64 copy; reports progress */
 async function fetchModel(bin, b64, onPct){
   const read = async (res) => {
+    /* content-length can be the compressed size, so collect chunks instead of trusting it */
     const total = +res.headers.get('content-length') || 0;
-    if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
-    const out = new Uint8Array(total), rd = res.body.getReader(); let off = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; out.set(value, off); off += value.length; onPct && onPct(off / total); }
-    return out.subarray(0, off);
+    if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
+    const rd = res.body.getReader(), parts = []; let off = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); off += value.length; if (onPct && total) onPct(Math.min(0.99, off / total)); }
+    const out = new Uint8Array(off); let p = 0; for (const c of parts) { out.set(c, p); p += c.length; }
+    return out;
   };
   try { const r1 = await fetch(bin); if (r1.ok && !/text|html/.test(r1.headers.get('content-type') || '')) { const b = await read(r1); if (b.length > 100000) return b; } } catch (_) {}
   const t = (new TextDecoder().decode(await read(await fetch(b64)))).trim(), raw = atob(t), out = new Uint8Array(raw.length);
