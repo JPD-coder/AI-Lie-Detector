@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI lie detector</title>
+<meta name="claude:search" content="An entertainment lie detector that reads a face in a video clip, laid out as a one-screen instrument panel for a phone. Record or choose a clip and it tracks microexpressions, blinks, gaze and head movement, then shows a live raw index from 0 to 100 with a verdict and a lie and truth trace, colored dark red for not lying, yellow for unsure and bright green for lying. A lip reader row shows mouth shapes and captions show what the person says, transcribed from the clip's audio on the device. Black, white and grey high-tech interface. Also called a truth meter or tells meter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one fixed phone screen, no scrolling. Video on top, then index row, trace, telemetry, log, controls. Black, white and grey; only the index carries color. */
+:root{
+  color-scheme:dark;
+  --black:#050505; --panel:#0e0e0e; --line:#262626; --dim:#5e5e5e; --mute:#8c8c8c; --silver:#cfcfcf; --white:#ffffff;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--black);color:var(--white);font-family:var(--mono);font-size:12px;line-height:1.2;overflow:hidden}
+button{font:inherit;color:inherit}
+:focus-visible{outline:1px solid var(--white);outline-offset:1px}
+.app{height:100%;max-width:520px;margin:0 auto;padding:8px 16px 8px;display:flex;flex-direction:column;gap:6px}
+.k{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.brand{font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:.08em;text-transform:uppercase;line-height:1;white-space:nowrap;display:flex;align-items:center;gap:8px}
+.tag{font-family:var(--mono);font-weight:500;font-size:8px;letter-spacing:.14em;border:1px solid var(--dim);padding:2px 4px;color:var(--silver)}
+.status{display:flex;align-items:center;gap:6px}
+.status i{width:6px;height:6px;background:var(--dim)}
+.status.on i{background:var(--white);animation:pulse 1.2s steps(2) infinite}
+@keyframes pulse{50%{opacity:.25}}
+</style>
+<header class="top">
+  <div class="brand">AI Lie Detector<span class="tag">EXPERIMENTAL</span></div>
+  <div class="status k" id="status"><i></i><span id="statusText">Loading model</span></div>
+</header>
+
+<style>
+.stage{position:relative;flex:1 1 auto;min-height:110px;background:#000;border:1px solid var(--line);overflow:hidden}
+.stage::before,.stage::after{content:"";position:absolute;width:12px;height:12px;border:solid var(--white);z-index:3;pointer-events:none}
+.stage::before{left:-1px;top:-1px;border-width:2px 0 0 2px}
+.stage::after{right:-1px;bottom:-1px;border-width:0 2px 2px 0}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.stage.has video{display:block}
+.stage.has .empty{display:none}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:16px;color:var(--mute);background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(255,255,255,.025) 3px 4px)}
+.empty b{font-family:var(--display);font-size:20px;letter-spacing:.16em;color:var(--white)}
+.empty span{max-width:250px;line-height:1.45}
+.hud{position:absolute;left:6px;top:6px;z-index:2;background:rgba(0,0,0,.6);padding:2px 5px;color:var(--silver)}
+.scan{position:absolute;left:0;right:0;height:1px;background:rgba(255,255,255,.5);box-shadow:0 0 8px #fff;z-index:2;display:none;animation:scan 2.6s linear infinite}
+.stage.live .scan{display:block}
+@keyframes scan{from{top:0}to{top:100%}}
+.cap{position:absolute;left:8px;right:8px;bottom:8px;z-index:2;text-align:center;pointer-events:none}
+.cap span{display:inline-block;background:rgba(0,0,0,.74);padding:3px 8px;font-size:13px;font-weight:500;line-height:1.3;color:#fff}
+.cap.dim span{font-size:9px;font-weight:400;letter-spacing:.14em;color:var(--silver);text-transform:uppercase}
+</style>
+<section class="stage" id="stage">
+  <div class="empty"><b>NO SIGNAL</b><span>Tap here to record or choose a clip of someone answering a question, face well lit.</span><input class="pick" type="file" id="fileStage" accept="video/*" aria-label="Record or choose a video"></div>
+  <video id="vid" playsinline preload="auto"></video><canvas id="ov"></canvas>
+  <div class="hud k" id="hud">SUBJECT 01</div><div class="cap" id="cap" aria-live="off"></div><div class="scan"></div>
+</section>
+
+<style>
+.idx{flex:none;display:grid;grid-template-columns:auto 1fr auto;align-items:end;gap:10px;border-bottom:1px solid var(--line);padding-bottom:5px}
+.idx .t{white-space:nowrap;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums;padding-bottom:3px}
+.idx .n{text-align:center}
+.idx .n b{display:block;font-weight:600;font-size:34px;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.idx .v{text-align:right}
+.idx .v b{display:block;font-weight:600;font-size:15px;letter-spacing:.08em;white-space:nowrap;padding-bottom:2px}
+</style>
+<section class="idx" aria-label="Lie index">
+  <div class="t" id="clock">00.00 s</div>
+  <div class="n"><span class="k">Raw index · 0 truth · 100 lie</span><b id="num">50.000</b></div>
+  <div class="v"><span class="k">Verdict</span><b id="verdict">STANDBY</b></div>
+</section>
+
+<style>
+#tl{flex:none;display:block;width:100%;height:58px;cursor:pointer}
+</style>
+<canvas id="tl" height="58" aria-label="Index trace over the clip. Tap to jump."></canvas>
+
+<style>
+.tele{flex:none;display:grid;grid-template-columns:62px 1fr;gap:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px 0}
+#gaze{width:62px;height:62px;display:block}
+.cells{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 8px;align-content:space-between;min-width:0}
+.cell{min-width:0}
+.cell b{display:block;font-weight:500;font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.cell u{display:block;height:2px;background:var(--line);margin-top:3px;text-decoration:none}
+.cell u i{display:block;height:100%;width:0;background:var(--white);transition:width .2s linear}
+</style>
+<section class="tele">
+  <canvas id="gaze" width="62" height="62" aria-label="Gaze target"></canvas>
+  <div class="cells">
+    <div class="cell"><span class="k">Micro flags</span><b id="sMicro">0</b><u><i id="mMicro"></i></u></div>
+    <div class="cell"><span class="k">Blinks /min</span><b id="sBlink">--</b><u><i id="mBlink"></i></u></div>
+    <div class="cell"><span class="k">Gaze breaks</span><b id="sGaze">0</b><u><i id="mGaze"></i></u></div>
+    <div class="cell"><span class="k">Last flash</span><b id="sLast">--</b></div>
+    <div class="cell"><span class="k">Head move</span><b id="sHead">--</b><u><i id="mHead"></i></u></div>
+    <div class="cell"><span class="k">Avg · peak</span><b id="sAvg">--</b></div>
+  </div>
+</section>
+
+<style>
+.log{flex:none;display:flex;gap:6px;overflow-x:auto;height:24px;align-items:center;scrollbar-width:none}
+.log::-webkit-scrollbar{display:none}
+.log button,.log span{flex:none;border:1px solid var(--line);background:var(--panel);padding:4px 7px;font-size:10px;letter-spacing:.06em;white-space:nowrap;color:var(--silver);border-radius:0}
+.log button{cursor:pointer}
+.log button b{font-weight:600}
+.log span{border:0;background:none;padding:0;color:var(--mute);flex:1 1 auto;text-align:center}
+.ctl{flex:none;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.btn{position:relative;display:flex;align-items:center;justify-content:center;height:38px;border:1px solid var(--dim);background:var(--panel);font-weight:600;font-size:11px;letter-spacing:.14em;cursor:pointer;border-radius:0;padding:0 2px;white-space:nowrap}
+.btn.solid{background:var(--white);color:#000;border-color:var(--white)}
+.btn:disabled{opacity:.35;cursor:default}
+.pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;z-index:4}
+.foot{flex:none;text-align:center;font-size:8.5px;letter-spacing:.1em;color:var(--dim);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot.warn{color:var(--white)}
+.foot:empty{display:none}
+</style>
+<style>
+.lip{flex:none;display:grid;grid-template-columns:62px 1fr;gap:8px;border-bottom:1px solid var(--line);padding-bottom:6px}
+#mouth{width:62px;height:50px;display:block;background:#000;border:1px solid #3a3a3a;filter:grayscale(1) contrast(1.25)}
+.lipr{min-width:0;display:flex;flex-direction:column;justify-content:space-between}
+.lipt{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0}
+.lipt b{font-weight:500;font-size:11px;letter-spacing:.08em;color:var(--silver);white-space:nowrap;overflow:hidden;min-width:0;display:flex;justify-content:flex-end;flex:1}
+</style>
+<section class="lip" aria-label="Lip reader">
+  <canvas id="mouth" width="62" height="50"></canvas>
+  <div class="lipr">
+    <div class="lipt"><span class="k">Lip reader</span><b id="lipTape">--</b></div>
+    <div class="cells">
+      <div class="cell"><span class="k">Mouth shape</span><b id="sShape">--</b></div>
+      <div class="cell"><span class="k">Speech rate</span><b id="sRate">--</b></div>
+      <div class="cell"><span class="k">Lip press</span><b id="sPress">--</b><u><i id="mPress"></i></u></div>
+    </div>
+  </div>
+</section>
+<div class="log" id="log"></div>
+<div class="ctl">
+  <div class="btn solid">RECORD<input class="pick" type="file" id="fileCam" accept="video/*" capture="environment" aria-label="Record a clip with the back camera"></div>
+  <div class="btn">LOAD<input class="pick" type="file" id="filePick" accept="video/*" aria-label="Choose a video"></div>
+  <button class="btn" id="playBtn" type="button" disabled>PLAY</button>
+  <button class="btn" id="markBtn" type="button" disabled>MARK</button>
+</div>
+<div class="foot" id="msg"></div>
+
+</div>
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from './vision_bundle.js';
+
+const $ = id => document.getElementById(id);
+const video = $('vid'), ov = $('ov'), octx = ov.getContext('2d');
+
+/* ---------- color scale: 0 dark red, 50 yellow, 100 bright green ---------- */
+const STOPS = [[0,[110,8,8]],[25,[205,32,26]],[50,[245,214,20]],[75,[130,222,40]],[100,[10,235,70]]];
+function scoreRGB(v){
+  v = Math.max(0, Math.min(100, v));
+  for (let i = 1; i < STOPS.length; i++) {
+    if (v <= STOPS[i][0]) {
+      const [a, ca] = STOPS[i-1], [b, cb] = STOPS[i], k = (v - a) / (b - a);
+      return ca.map((c, j) => Math.round(c + (cb[j] - c) * k));
+    }
+  }
+  return STOPS[STOPS.length-1][1];
+}
+const scoreColor = v => { const c = scoreRGB(v); return `rgb(${c[0]},${c[1]},${c[2]})`; };
+/* text on black needs a readable floor for the darkest reds */
+const textColor = v => { const c = scoreRGB(v).map(x => Math.round(x + (255 - x) * (v < 30 ? 0.28 : 0))); return `rgb(${c[0]},${c[1]},${c[2]})`; };
+function verdictFor(v){
+  if (v < 15) return 'TRUTH';
+  if (v < 40) return 'LEANS TRUTH';
+  if (v <= 60) return 'UNSURE';
+  if (v <= 85) return 'LEANS LIE';
+  return 'LIE';
+}
+const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ':' + String(s).padStart(2, '0'); };
+
+/* ---------- state ---------- */
+const S = { score: 50, lastT: null, face: false, micro: 0, gazeAway: 0, head: 0, talk: 0,
+  blinks: [], gazeT: [], blinkOn: false, gazeOn: false, gazeBreaks: 0, gb: null, obs0: null, prevJaw: null, prevNose: null,
+  events: [], samples: [], answers: [], marking: null, flash: null, blinkRate: null, loaded: false };
+const newLip = () => ({ shape: 'REST', cand: 'REST', candT: 0, tape: [], syl: [], syOn: false, jf: null, js: null, rate: null, speaking: false, press: 0 });
+S.lip = newLip();
+window.__S = S;
+
+const avg = (a, b) => (a + b) / 2;
+const CH = [
+  { name: 'Brow flash',     thr: .13, f: b => Math.max(b.browInnerUp, avg(b.browOuterUpLeft, b.browOuterUpRight)) },
+  { name: 'Brow furrow',    thr: .13, f: b => avg(b.browDownLeft, b.browDownRight) },
+  { name: 'Eye widen',      thr: .12, eye: true, f: b => avg(b.eyeWideLeft, b.eyeWideRight) },
+  { name: 'Lid tighten',    thr: .16, eye: true, f: b => avg(b.eyeSquintLeft, b.eyeSquintRight) },
+  { name: 'Nose wrinkle',   thr: .12, f: b => avg(b.noseSneerLeft, b.noseSneerRight) },
+  { name: 'Lip press',      thr: .17, mouth: true, f: b => Math.max(avg(b.mouthPressLeft, b.mouthPressRight), avg(b.mouthRollLower, b.mouthRollUpper)) },
+  { name: 'One-sided smirk',thr: .15, mouth: true, f: b => Math.abs(b.mouthSmileLeft - b.mouthSmileRight) },
+  { name: 'Lip stretch',    thr: .17, mouth: true, f: b => avg(b.mouthStretchLeft, b.mouthStretchRight) },
+  { name: 'Frown flicker',  thr: .15, mouth: true, f: b => avg(b.mouthFrownLeft, b.mouthFrownRight) },
+  { name: 'Chin raise',     thr: .17, mouth: true, f: b => b.mouthShrugLower },
+];
+function resetDetectors(t){
+  for (const c of CH) { c.v = null; c.base = null; c.on = false; c.last = -9; }
+  S.lip.syl = []; S.lip.jf = S.lip.js = null; S.lip.syOn = false;
+  S.lastT = t; S.obs0 = t; S.prevJaw = null; S.prevNose = null; S.gb = null;
+  S.blinkOn = false; S.gazeOn = false; S.micro = 0; S.gazeAway = 0; S.head = 0; S.talk = 0;
+  S.events = S.events.filter(e => e.t < t - 0.05);
+  S.blinks = S.blinks.filter(b => b < t);
+  S.gazeT = S.gazeT.filter(b => b < t); S.gazeBreaks = S.gazeT.length;
+  renderEvents();
+}
+function fireMicro(c, t0, dur, peak){
+  S.micro = Math.min(1.3, S.micro + 0.32 + 0.25 * Math.min(1, peak / 0.35));
+  S.events.push({ t: t0, name: c.name, dur, peak, score: S.score });
+  S.flash = { name: c.name, until: performance.now() + 900 };
+  renderEvents();
+}
+const ema = (cur, target, dt, tau) => cur + (target - cur) * Math.min(1, dt / tau);
+
+function analyze(res, t){
+  let dt = S.lastT == null ? -1 : t - S.lastT;
+  if (dt < 0 || dt > 0.6) { resetDetectors(t); dt = 0.033; }
+  if (dt === 0) return;
+  S.lastT = t;
+  const cats = res.faceBlendshapes && res.faceBlendshapes[0], lm = res.faceLandmarks && res.faceLandmarks[0];
+  S.face = !!(cats && lm);
+  S.micro *= Math.pow(0.5, dt / 4);
+  let target = 50;
+  if (S.face) {
+    const b = {}; for (const c of cats.categories) b[c.categoryName] = c.score;
+    const warm = t - S.obs0 > 0.8;
+    /* talking raises the bar for mouth channels */
+    if (S.prevJaw != null) S.talk = ema(S.talk, Math.min(1, Math.abs(b.jawOpen - S.prevJaw) / dt / 1.2), dt, 0.6);
+    S.prevJaw = b.jawOpen;
+    const blink = avg(b.eyeBlinkLeft, b.eyeBlinkRight);
+    if (!S.blinkOn && blink > 0.5) { S.blinkOn = true; S.blinks.push(t); } else if (S.blinkOn && blink < 0.3) S.blinkOn = false;
+    for (const c of CH) {
+      if (c.eye && blink > 0.3) continue;
+      const raw = c.f(b);
+      c.v = c.v == null ? raw : ema(c.v, raw, dt, 0.04);
+      if (c.base == null) c.base = c.v;
+      const thr = c.thr * (c.mouth && S.talk > 0.45 ? 1.7 : 1), d = c.v - c.base;
+      if (!c.on) {
+        c.base = ema(c.base, c.v, dt, 3.5);
+        if (warm && d > thr && t - c.last > 0.4) { c.on = true; c.t0 = t; c.peak = d; }
+      } else {
+        c.peak = Math.max(c.peak, d);
+        const dur = t - c.t0;
+        if (d < thr * 0.5) { c.on = false; c.last = t; if (dur >= 0.05 && dur <= 0.5) fireMicro(c, c.t0, dur, c.peak); }
+        else if (dur > 0.5) { c.base = ema(c.base, c.v, dt, 1.2); if (c.v - c.base < thr * 0.5) { c.on = false; c.last = t; } }
+      }
+    }
+    /* gaze */
+    const gx = avg(b.eyeLookOutLeft, b.eyeLookInRight) - avg(b.eyeLookInLeft, b.eyeLookOutRight);
+    const gy = avg(b.eyeLookUpLeft, b.eyeLookUpRight) - avg(b.eyeLookDownLeft, b.eyeLookDownRight);
+    if (!S.gb) S.gb = [gx, gy];
+    S.gb[0] = ema(S.gb[0], gx, dt, 5); S.gb[1] = ema(S.gb[1], gy, dt, 5);
+    const dev = Math.hypot(gx - S.gb[0], gy - S.gb[1]);
+    S.gd = [gx - S.gb[0], gy - S.gb[1]];
+    if (!S.gazeOn && dev > 0.3 && warm) { S.gazeOn = true; S.gazeT.push(t); S.gazeBreaks = S.gazeT.length; } else if (S.gazeOn && dev < 0.18) S.gazeOn = false;
+    S.gazeAway = ema(S.gazeAway, S.gazeOn ? 1 : 0, dt, 3);
+    /* head movement in face-widths per second */
+    const W = video.videoWidth || 1, H = video.videoHeight || 1;
+    const nose = [lm[1].x * W, lm[1].y * H], fw = Math.hypot((lm[234].x - lm[454].x) * W, (lm[234].y - lm[454].y) * H) || 1;
+    if (S.prevNose) S.head = ema(S.head, Math.hypot(nose[0] - S.prevNose[0], nose[1] - S.prevNose[1]) / fw / dt, dt, 1.2);
+    S.prevNose = nose;
+    /* lip reader: mouth shape class, syllable rate from jaw cycles, lip compression */
+    const pk = b.mouthPucker, fn = b.mouthFunnel, jw = b.jawOpen, wide = Math.max(avg(b.mouthSmileLeft, b.mouthSmileRight), avg(b.mouthStretchLeft, b.mouthStretchRight));
+    const press = Math.max(avg(b.mouthPressLeft, b.mouthPressRight), avg(b.mouthRollLower, b.mouthRollUpper));
+    let shape = 'REST';
+    if (pk > 0.45 || fn > 0.35) shape = jw > 0.22 ? 'OH' : 'OO';
+    else if (jw > 0.35) shape = 'AH';
+    else if (jw > 0.1) shape = wide > 0.35 ? 'EE' : 'EH';
+    else if (b.mouthRollLower > 0.3 && b.mouthUpperUpLeft + b.mouthUpperUpRight > 0.12) shape = 'FV';
+    else if (press > 0.32) shape = 'MBP';
+    const L = S.lip;
+    if (shape !== L.cand) { L.cand = shape; L.candT = t; }
+    else if (shape !== L.shape && t - L.candT >= 0.06) { L.shape = shape; if (shape !== 'REST') { L.tape.push(shape); if (L.tape.length > 9) L.tape.shift(); } }
+    L.jf = L.jf == null ? jw : ema(L.jf, jw, dt, 0.05); L.js = L.js == null ? jw : ema(L.js, jw, dt, 0.4);
+    if (!L.syOn && L.jf - L.js > 0.02) { L.syOn = true; L.syl.push(t); } else if (L.syOn && L.jf - L.js < 0.004) L.syOn = false;
+    L.syl = L.syl.filter(x => x > t - 3 && x <= t);
+    const lspan = Math.min(3, t - S.obs0);
+    L.rate = lspan > 1 ? L.syl.length / lspan : null;
+    L.speaking = L.syl.length > 0 && t - L.syl[L.syl.length - 1] < 0.8;
+    L.press = press;
+    /* blink rate per minute over the last 20 s */
+    const span = Math.min(20, t - S.obs0);
+    S.blinkRate = span < 4 ? null : S.blinks.filter(x => x > t - 20 && x <= t).length / span * 60;
+    const bl = S.blinkRate == null ? 0 : S.blinkRate > 26 ? Math.min(1, (S.blinkRate - 26) / 30) : (S.blinkRate < 5 && span > 10 ? 0.3 : 0);
+    const gz = Math.min(1, S.gazeAway / 0.5), hd = Math.max(0, Math.min(1, (S.head - 0.25) / 0.9));
+    const T = 0.5 * Math.min(1, S.micro) + 0.2 * gz + 0.15 * bl + 0.15 * hd;
+    target = 100 / (1 + Math.exp(-(T - 0.22) * 9));
+    S.sig = { micro: Math.min(1, S.micro), bl, gz, hd };
+  }
+  S.score = ema(S.score, target, dt, S.face ? 1.0 : 2.5);
+  S.samples[Math.floor(t * 10)] = S.score;
+  drawOverlay(lm); drawMouth(lm);
+}
+
+/* ---------- index readout ---------- */
+function showScore(){
+  const v = S.score, n = $('num'), vd = $('verdict');
+  n.textContent = v.toFixed(3).padStart(6, '0');
+  if (!S.loaded) { n.style.color = ''; vd.textContent = 'STANDBY'; vd.style.color = ''; return; }
+  n.style.color = textColor(v);
+  vd.textContent = S.face || video.ended ? verdictFor(v) : 'NO FACE'; vd.style.color = S.face || video.ended ? textColor(v) : '';
+}
+
+/* ---------- overlay on the video ---------- */
+function fitOverlay(){
+  const dpr = window.devicePixelRatio || 1, w = ov.clientWidth, h = ov.clientHeight;
+  if (ov.width !== Math.round(w * dpr) || ov.height !== Math.round(h * dpr)) { ov.width = Math.round(w * dpr); ov.height = Math.round(h * dpr); }
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+const CONTOURS = () => [FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW,
+  FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, FaceLandmarker.FACE_LANDMARKS_LIPS, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL];
+function drawOverlay(lm){
+  fitOverlay();
+  const w = ov.clientWidth, h = ov.clientHeight;
+  octx.clearRect(0, 0, w, h);
+  if (!lm || !video.videoWidth) return;
+  /* video is letterboxed with object-fit: contain */
+  const k = Math.min(w / video.videoWidth, h / video.videoHeight), vw = video.videoWidth * k, vh = video.videoHeight * k, ox = (w - vw) / 2, oy = (h - vh) / 2;
+  const PX = p => ox + p.x * vw, PY = p => oy + p.y * vh;
+  const path = (set) => { octx.beginPath(); for (const c of set) { octx.moveTo(PX(lm[c.start]), PY(lm[c.start])); octx.lineTo(PX(lm[c.end]), PY(lm[c.end])); } octx.stroke(); };
+  octx.lineWidth = 0.5; octx.strokeStyle = 'rgba(255,255,255,.16)'; path(FaceLandmarker.FACE_LANDMARKS_TESSELATION);
+  octx.lineWidth = 1; octx.strokeStyle = 'rgba(255,255,255,.85)'; for (const s of CONTOURS()) path(s);
+  if (lm.length > 477) for (const [c, e] of [[468, 469], [473, 474]]) {
+    const r = Math.hypot(PX(lm[c]) - PX(lm[e]), PY(lm[c]) - PY(lm[e]));
+    octx.beginPath(); octx.arc(PX(lm[c]), PY(lm[c]), r, 0, 7); octx.stroke();
+    octx.beginPath(); octx.arc(PX(lm[c]), PY(lm[c]), r * 1.9, 0, 7); octx.strokeStyle = 'rgba(255,255,255,.35)'; octx.stroke(); octx.strokeStyle = 'rgba(255,255,255,.85)';
+  }
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const p of lm) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+  const pad = (x1 - x0) * vw * 0.1, X0 = ox + x0 * vw - pad, X1 = ox + x1 * vw + pad, Y0 = oy + y0 * vh - pad, Y1 = oy + y1 * vh + pad, L = Math.max(8, (X1 - X0) * 0.14);
+  octx.strokeStyle = '#fff'; octx.lineWidth = 1.5; octx.beginPath();
+  for (const [cx, cy, sx, sy] of [[X0, Y0, 1, 1], [X1, Y0, -1, 1], [X0, Y1, 1, -1], [X1, Y1, -1, -1]]) { octx.moveTo(cx + sx * L, cy); octx.lineTo(cx, cy); octx.lineTo(cx, cy + sy * L); }
+  octx.stroke();
+  octx.font = '500 10px "IBM Plex Mono",monospace'; octx.textBaseline = 'middle';
+  const tagAt = (txt, x, y, inv) => { const tw = octx.measureText(txt).width + 8; x = Math.max(2, Math.min(w - tw - 2, x)); octx.fillStyle = inv ? '#fff' : 'rgba(0,0,0,.65)'; octx.fillRect(x, y, tw, 14); octx.fillStyle = inv ? '#000' : scoreColorText(); octx.fillText(txt, x + 4, y + 7.5); };
+  tagAt('IDX ' + S.score.toFixed(1), X0, Math.min(h - 16, Y1 + 3), false);
+  if (S.flash && performance.now() < S.flash.until) tagAt(S.flash.name.toUpperCase(), X0, Math.max(2, Y0 - 17), true);
+}
+const scoreColorText = () => textColor(S.score);
+
+/* ---------- lip reader: magnified mouth ---------- */
+function drawMouth(lm){
+  const c = $('mouth'), dpr = window.devicePixelRatio || 1, W = 62, H = 50;
+  if (c.width !== W * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  if (!lm || !video.videoWidth) return;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cx = (lm[61].x + lm[291].x) / 2 * vw, cy = (lm[0].y + lm[17].y) / 2 * vh;
+  const sw = Math.max(8, Math.hypot((lm[61].x - lm[291].x) * vw, (lm[61].y - lm[291].y) * vh) * 1.7), sh = sw * H / W, k = W / sw;
+  try { g.drawImage(video, cx - sw / 2, cy - sh / 2, sw, sh, 0, 0, W, H); } catch (_) {}
+  g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath();
+  for (const e of FaceLandmarker.FACE_LANDMARKS_LIPS) { g.moveTo((lm[e.start].x * vw - cx) * k + W / 2, (lm[e.start].y * vh - cy) * k + H / 2); g.lineTo((lm[e.end].x * vw - cx) * k + W / 2, (lm[e.end].y * vh - cy) * k + H / 2); }
+  g.stroke();
+}
+
+/* ---------- gaze reticle ---------- */
+const trail = [];
+function drawGaze(){
+  const c = $('gaze'), dpr = window.devicePixelRatio || 1, n = 62;
+  if (c.width !== n * dpr) { c.width = n * dpr; c.height = n * dpr; }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, n, n);
+  const m = n / 2;
+  g.strokeStyle = '#3a3a3a'; g.lineWidth = 1;
+  g.strokeRect(.5, .5, n - 1, n - 1);
+  g.beginPath(); g.arc(m, m, 22, 0, 7); g.moveTo(m, 4); g.lineTo(m, n - 4); g.moveTo(4, m); g.lineTo(n - 4, m); g.stroke();
+  g.beginPath(); g.arc(m, m, 9, 0, 7); g.strokeStyle = S.gazeOn ? '#fff' : '#6a6a6a'; g.stroke();
+  if (S.face && S.gd) { trail.push([m + Math.max(-1, Math.min(1, S.gd[0] / 0.45)) * 24, m - Math.max(-1, Math.min(1, S.gd[1] / 0.45)) * 24]); if (trail.length > 24) trail.shift(); }
+  g.strokeStyle = 'rgba(255,255,255,.45)'; g.beginPath(); trail.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+  const p = trail[trail.length - 1]; if (p) { g.fillStyle = '#fff'; g.beginPath(); g.arc(p[0], p[1], 2.5, 0, 7); g.fill(); }
+  g.fillStyle = '#8c8c8c'; g.font = '500 7px "IBM Plex Mono",monospace'; g.textBaseline = 'top'; g.fillText(S.gazeOn ? 'AWAY' : 'GAZE', 3, 3);
+}
+
+/* ---------- lie / truth trace ---------- */
+function clipLen(){ const d = video.duration; return isFinite(d) && d > 0 ? d : Math.max(1, S.samples.length / 10); }
+const GUT = 34;
+function drawTimeline(){
+  const c = $('tl'), w = c.clientWidth, h = 58, dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const top = 5, bot = h - 9, len = clipLen(), X = t => GUT + t / len * (w - GUT), Y = v => bot - (v / 100) * (bot - top);
+  g.font = '500 8px "IBM Plex Mono",monospace'; g.textBaseline = 'middle';
+  g.fillStyle = textColor(100); g.fillText('LIE', 0, top + 3);
+  g.fillStyle = '#8c8c8c'; g.fillText('50', 0, Y(50));
+  g.fillStyle = textColor(0); g.fillText('TRUTH', 0, bot - 2);
+  g.strokeStyle = '#1d1d1d'; g.lineWidth = 1;
+  for (let i = 0; i <= 10; i++) { const x = Math.round(GUT + (w - GUT) * i / 10) + .5; g.beginPath(); g.moveTo(x - (i === 10 ? 1 : 0), top); g.lineTo(x - (i === 10 ? 1 : 0), bot); g.stroke(); }
+  for (const v of [0, 100]) { g.beginPath(); g.moveTo(GUT, Y(v) + .5); g.lineTo(w, Y(v) + .5); g.stroke(); }
+  g.strokeStyle = '#5a5a5a'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(GUT, Y(50) + .5); g.lineTo(w, Y(50) + .5); g.stroke(); g.setLineDash([]);
+  for (const a of S.answers) { g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(X(a.t0), top, Math.max(2, X(a.t1) - X(a.t0)), bot - top); }
+  if (S.marking != null) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(X(S.marking), top, Math.max(1, X(video.currentTime) - X(S.marking)), bot - top); }
+  g.lineWidth = 2; g.lineCap = 'round';
+  let prev = null;
+  for (let i = 0; i < S.samples.length; i++) {
+    const v = S.samples[i]; if (v == null) { prev = null; continue; }
+    const p = [X(i / 10), Y(v)];
+    if (prev) { g.strokeStyle = scoreColor((v + prev[2]) / 2); g.beginPath(); g.moveTo(prev[0], prev[1]); g.lineTo(p[0], p[1]); g.stroke(); }
+    prev = [p[0], p[1], v];
+  }
+  g.fillStyle = '#fff';
+  for (const e of S.events) g.fillRect(Math.round(X(e.t)) - .5, bot + 3, 1.5, 6);
+  if (S.loaded) { const x = X(video.currentTime); g.fillRect(Math.round(x) - .5, top - 3, 1, bot - top + 6); g.beginPath(); g.arc(x, Y(S.score), 3, 0, 7); g.fill(); }
+}
+$('tl').addEventListener('click', e => {
+  if (!S.loaded) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  seek((e.clientX - r.left - GUT) / (r.width - GUT) * clipLen());
+});
+function seek(t){ try { video.currentTime = Math.max(0, Math.min(clipLen() - 0.05, t)); } catch (_) {} }
+
+/* ---------- log: answers and flagged moments, newest first ---------- */
+function renderLog(){
+  const el = $('log'); el.textContent = '';
+  const items = [...S.answers.map((a, i) => ({ t: a.t1, a, i })), ...S.events.map(e => ({ t: e.t, e }))].sort((x, y) => y.t - x.t).slice(0, 24);
+  if (!items.length) { const s = document.createElement('span'); s.textContent = 'NO FLAGS YET · MARK AN ANSWER TO SCORE IT ALONE'; el.appendChild(s); return; }
+  for (const it of items) {
+    const b = document.createElement('button'); b.type = 'button';
+    if (it.a) { b.innerHTML = `ANSWER ${it.i + 1} <b style="color:${textColor(it.a.avg)}">${it.a.avg.toFixed(1)} ${verdictFor(it.a.avg)}</b>`; const said = wordsIn(it.a.t0, it.a.t1); if (said) b.appendChild(document.createTextNode(' \u201C' + (said.length > 70 ? said.slice(0, 68) + '\u2026' : said) + '\u201D')); b.addEventListener('click', () => seek(it.a.t0)); }
+    else { b.innerHTML = `${fmt(it.e.t)} <b>${it.e.name.toUpperCase()}</b> ${Math.round(it.e.dur * 1000)}MS`; b.addEventListener('click', () => seek(it.e.t - 0.6)); }
+    el.appendChild(b);
+  }
+  el.scrollLeft = 0;
+}
+const renderEvents = renderLog, renderAnswers = renderLog;
+function stats(t0, t1){
+  let n = 0, sum = 0, peak = 0, peakT = t0;
+  for (let i = Math.floor(t0 * 10); i <= Math.floor(t1 * 10); i++) { const v = S.samples[i]; if (v == null) continue; n++; sum += v; if (v > peak) { peak = v; peakT = i / 10; } }
+  return n ? { avg: sum / n, peak, peakT } : null;
+}
+function markReset(){ S.marking = null; $('markBtn').textContent = 'MARK'; $('markBtn').classList.remove('solid'); }
+$('markBtn').addEventListener('click', () => {
+  const t = video.currentTime;
+  if (S.marking == null) { S.marking = t; $('markBtn').textContent = 'LOCK'; $('markBtn').classList.add('solid'); setMsg('Answer running · tap LOCK when it ends'); return; }
+  const t0 = Math.min(S.marking, t), t1 = Math.max(S.marking, t), st = stats(t0, t1);
+  markReset();
+  if (st && t1 - t0 > 0.3) { S.answers.push({ t0, t1, avg: st.avg, peak: st.peak }); renderLog(); setMsg(); }
+  else setMsg('Answer too short · mark, let it play, then lock', true);
+});
+
+/* ---------- captions: what they are saying, transcribed from the clip's audio on this device ---------- */
+const C = window.__C = { worker: null, id: 0, lines: [], words: [], state: '', shown: null };
+async function decode16k(file){
+  const buf = await file.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  let ab;
+  try { ab = await new OAC(1, 16000, 16000).decodeAudioData(buf.slice(0)); }
+  catch (_) { const ac = new AC(); try { ab = await ac.decodeAudioData(buf.slice(0)); } finally { try { ac.close(); } catch (e) {} } }
+  const n = ab.length, ch = ab.numberOfChannels, mono = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / ch; }
+  if (ab.sampleRate === 16000) return mono;
+  const ratio = ab.sampleRate / 16000, m = Math.floor(n / ratio), out = new Float32Array(m);
+  for (let i = 0; i < m; i++) { const a = Math.floor(i * ratio), b = Math.min(n, Math.max(a + 1, Math.floor((i + 1) * ratio))); let sum = 0; for (let j = a; j < b; j++) sum += mono[j]; out[i] = sum / (b - a); }
+  return out;
+}
+function buildCaptions(chunks){
+  C.lines = []; C.words = [];
+  for (const ck of chunks) {
+    const text = (ck.text || '').trim();
+    if (!text || /^[\[(].*[\])]$/.test(text)) continue;
+    const ws = text.split(/\s+/), s0 = ck.timestamp && ck.timestamp[0] != null ? ck.timestamp[0] : 0;
+    let e0 = ck.timestamp && ck.timestamp[1] != null ? ck.timestamp[1] : s0 + ws.length * 0.35;
+    if (e0 <= s0) e0 = s0 + ws.length * 0.35;
+    const at = i => s0 + (e0 - s0) * i / ws.length;
+    ws.forEach((w, i) => C.words.push({ t: at(i), w }));
+    for (let i = 0; i < ws.length; i += 6) C.lines.push({ t0: at(i), t1: at(Math.min(ws.length, i + 6)), text: ws.slice(i, i + 6).join(' ') });
+  }
+}
+const wordsIn = (t0, t1) => C.words.filter(w => w.t >= t0 - 0.25 && w.t <= t1 + 0.1).map(w => w.w).join(' ');
+function capFail(msg){ C.state = msg; C.lines = []; C.words = []; }
+async function startCaptions(file){
+  const id = ++C.id; C.lines = []; C.words = []; C.state = 'Captions · reading audio';
+  let audio;
+  try { audio = await decode16k(file); } catch (_) { if (id === C.id) capFail('No audio track · captions off'); return; }
+  if (id !== C.id) return;
+  if (!C.worker) {
+    try { C.worker = new Worker('./asr_worker.js', { type: 'module' }); }
+    catch (_) { capFail('Captions unavailable on this device'); return; }
+    C.worker.onmessage = e => {
+      const m = e.data;
+      if (m.type === 'progress') { if (!C.lines.length) C.state = 'Captions · loading speech model ' + m.pct + '%'; return; }
+      if (m.id !== C.id) return;
+      if (m.type === 'stage') C.state = 'Captions · transcribing speech';
+      else if (m.type === 'done') { buildCaptions(m.chunks); C.state = C.lines.length ? '' : 'No speech heard'; renderLog(); }
+      else if (m.type === 'error') { capFail('Captions unavailable'); console.error(m.message); }
+    };
+    C.worker.onerror = e => { capFail('Captions unavailable'); C.worker = null; console.error(e.message || e); };
+  }
+  C.state = 'Captions · loading speech model';
+  C.worker.postMessage({ id, audio }, [audio.buffer]);
+}
+function showCaption(){
+  let txt = '', dim = false;
+  if (S.loaded) { const t = video.currentTime, ln = C.lines.find(l => t >= l.t0 && t < l.t1 + 0.35); if (ln) txt = ln.text; else if (C.state) { txt = C.state; dim = true; } }
+  if (txt === C.shown) return;
+  C.shown = txt;
+  const cap = $('cap'); cap.textContent = ''; cap.classList.toggle('dim', dim);
+  if (txt) { const sp = document.createElement('span'); sp.textContent = txt; cap.appendChild(sp); }
+}
+
+/* ---------- render loop ---------- */
+let lastSlow = 0;
+function render(){
+  showScore();
+  const live = S.loaded && !video.paused && !video.ended;
+  $('stage').classList.toggle('live', live && !!model);
+  if (model) { $('status').classList.toggle('on', S.loaded && S.face); $('statusText').textContent = !S.loaded ? 'Ready' : S.face ? 'Tracking' : 'No face'; }
+  $('clock').textContent = (S.loaded ? video.currentTime : 0).toFixed(2).padStart(5, '0') + ' s';
+  const now = performance.now();
+  if (now - lastSlow > 120) {
+    lastSlow = now;
+    const g = S.sig || { micro: 0, bl: 0, gz: 0, hd: 0 }, last = S.events[S.events.length - 1], st = S.loaded ? stats(0, clipLen()) : null;
+    $('sMicro').textContent = S.events.length; $('mMicro').style.width = (g.micro * 100).toFixed(0) + '%';
+    $('sBlink').textContent = S.blinkRate == null ? '--' : S.blinkRate.toFixed(1); $('mBlink').style.width = (Math.min(1, (S.blinkRate || 0) / 50) * 100).toFixed(0) + '%';
+    $('sGaze').textContent = S.gazeBreaks; $('mGaze').style.width = (g.gz * 100).toFixed(0) + '%';
+    $('sLast').textContent = last ? last.name.toUpperCase() : '--';
+    $('sHead').textContent = S.loaded && S.face ? S.head.toFixed(2) + ' fw/s' : '--'; $('mHead').style.width = (Math.min(1, S.head / 1.1) * 100).toFixed(0) + '%';
+    $('sAvg').textContent = st ? st.avg.toFixed(1) + ' · ' + st.peak.toFixed(1) : '--';
+    const L = S.lip, on = S.loaded && S.face;
+    $('sShape').textContent = on ? (L.shape === 'REST' ? (L.speaking ? 'REST' : 'CLOSED') : L.shape) : '--';
+    $('sRate').textContent = on && L.rate != null ? (L.speaking ? L.rate.toFixed(1) + ' syl/s' : 'SILENT') : '--';
+    $('sPress').textContent = on ? Math.round(L.press * 100) + '%' : '--'; $('mPress').style.width = on ? Math.round(Math.min(1, L.press) * 100) + '%' : '0';
+    $('lipTape').textContent = L.tape.length ? L.tape.join(' ') : '--';
+    drawTimeline(); drawGaze(); showCaption();
+  }
+  requestAnimationFrame(render);
+}
+
+/* ---------- model + video ---------- */
+let model = null, lastTs = 0;
+const BASEMSG = '';
+function setMsg(t, warn){ const m = $('msg'); m.textContent = t || BASEMSG; m.classList.toggle('warn', !!t); }
+async function loadModel(){
+  try {
+    const fs = await FilesetResolver.forVisionTasks('./wasm');
+    const b64 = await (await fetch('./face_model_b64.txt')).text(), bin = atob(b64.trim()), buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    const make = delegate => FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetBuffer: buf, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
+    try { model = await make('GPU'); } catch (_) { model = await make('CPU'); }
+    if (S.loaded) tick(video.currentTime);
+  } catch (err) {
+    $('statusText').textContent = 'Model failed';
+    setMsg('Face model did not load · reload the page', true);
+    console.error(err);
+  }
+}
+function tick(t){
+  if (!model || video.readyState < 2 || !video.videoWidth) return;
+  lastTs = Math.max(lastTs + 1, performance.now());
+  let res; try { res = model.detectForVideo(video, lastTs); } catch (err) { console.error(err); return; }
+  analyze(res, t);
+}
+let lastCT = -1;
+function frameLoop(){
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((now, meta) => { tick(meta.mediaTime); frameLoop(); });
+  else requestAnimationFrame(() => { if (video.currentTime !== lastCT) { lastCT = video.currentTime; tick(lastCT); } frameLoop(); });
+}
+let url = null, clipNo = 0;
+function loadFile(file){
+  if (!file) return;
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(file);
+  Object.assign(S, { score: 50, lastT: null, face: false, events: [], samples: [], answers: [], marking: null, blinks: [], gazeT: [], gazeBreaks: 0, blinkRate: null, sig: null, gd: null, lip: newLip(), loaded: false });
+  trail.length = 0; markReset(); renderLog();
+  video.src = url; video.load();
+  setMsg('Loading clip'); startCaptions(file);
+}
+for (const id of ['fileCam', 'filePick', 'fileStage']) $(id).addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+video.addEventListener('loadeddata', () => {
+  S.loaded = true; clipNo++;
+  $('stage').classList.add('has'); $('playBtn').disabled = false; $('markBtn').disabled = false;
+  $('hud').textContent = 'SUBJECT ' + String(clipNo).padStart(2, '0');
+  setMsg();
+  video.play().catch(() => setMsg('Tap PLAY to start the reading', true));
+});
+video.addEventListener('error', () => { if (video.src) setMsg('Could not open this video · try MP4 or MOV', true); });
+video.addEventListener('play', () => { $('playBtn').textContent = 'PAUSE'; });
+video.addEventListener('pause', () => { $('playBtn').textContent = video.ended ? 'REPLAY' : 'PLAY'; });
+video.addEventListener('seeked', () => { if (video.paused) tick(video.currentTime); });
+video.addEventListener('ended', () => {
+  const st = stats(0, clipLen());
+  if (st) { S.score = st.avg; setMsg(`Final index ${st.avg.toFixed(1)} · peak ${st.peak.toFixed(1)} at ${fmt(st.peakT)}`); }
+  $('playBtn').textContent = 'REPLAY'; drawOverlay(null); drawMouth(null);
+});
+$('playBtn').addEventListener('click', () => {
+  if (video.ended) { setMsg(); video.currentTime = 0; }
+  if (video.paused) video.play().catch(() => {}); else video.pause();
+});
+addEventListener('resize', () => { fitOverlay(); drawTimeline(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawTimeline(); drawGaze(); });
+
+renderLog(); showScore(); drawGaze(); drawTimeline(); frameLoop(); requestAnimationFrame(render); loadModel();
+</script>
+</body>
+</html>
