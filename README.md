@@ -8,7 +8,7 @@ https://jpd-coder.github.io/AI-Lie-Detector/ — open it in Safari or Chrome and
 
 ## What it does
 
-- **Live mode:** real-time reading from the front or back camera (FLIP), live captions from the microphone, and a LIGHT toggle where the browser allows it.
+- **Live mode:** real-time reading from the back camera, spoken words shown in the lip reader row, and a LIGHT toggle where the browser allows it.
 
 - **Face mapping:** green dot mesh over the face with corner brackets and a LYING / UNSURE / TRUTH tag.
 - **Raw index (0–100):** live score with a verdict: Truth, Leans Truth, Unsure, Leans Lie, Lie. Color runs from dark red at 0 (not lying) through yellow at 50 to bright green at 100 (lying).
@@ -16,7 +16,7 @@ https://jpd-coder.github.io/AI-Lie-Detector/ — open it in Safari or Chrome and
 - **Microexpressions:** flags expression flashes under half a second (brow, eyelid, nose, lip).
 - **Telemetry:** blink rate, gaze breaks with a gaze reticle, head movement, clip average and peak.
 - **Lip reader:** magnified mouth view, current mouth shape (AH, EE, EH, OH, OO, MBP, FV), speech rate and lip press.
-- **Captions:** what the person says, transcribed from the clip's audio.
+- **Spoken words:** shown in the lip reader row, from the live microphone or transcribed from a clip's audio.
 - **Answers:** Mark and Lock an answer to score it on its own, with its spoken words.
 
 Everything runs on the device. No video or audio is uploaded.
