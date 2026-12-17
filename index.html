@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI lie detector</title>
-<meta name="claude:search" content="An entertainment lie detector that reads a face in a video clip, laid out as a one-screen instrument panel for a phone. Record or choose a clip and it tracks microexpressions, blinks, gaze and head movement, then shows a live raw index from 0 to 100 with a verdict and a lie and truth trace, colored dark red for not lying, yellow for unsure and bright green for lying. A green dot mesh maps the face with a verdict tag beside it. A lip reader row shows mouth shapes and captions show what the person says, transcribed from the clip's audio on the device. Black, white and grey high-tech interface. Also called a truth meter or tells meter.">
+<meta name="claude:search" content="An entertainment lie detector that reads a face in a video clip, laid out as a one-screen instrument panel for a phone. Go live with the camera, or record or choose a clip, and it tracks microexpressions, blinks, gaze and head movement, then shows a live raw index from 0 to 100 with a verdict and a lie and truth trace, colored dark red for not lying, yellow for unsure and bright green for lying. A green dot mesh maps the face with a verdict tag beside it. A lip reader row shows mouth shapes and captions show what the person says, transcribed from the clip's audio on the device. Black, white and grey high-tech interface. Also called a truth meter or tells meter.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -57,6 +57,9 @@ button{font:inherit;color:inherit}
 .scan{position:absolute;left:0;right:0;height:1px;background:rgba(255,255,255,.5);box-shadow:0 0 8px #fff;z-index:2;display:none;animation:scan 2.6s linear infinite}
 .stage.live .scan{display:block}
 @keyframes scan{from{top:0}to{top:100%}}
+.lightb{position:absolute;right:6px;top:6px;z-index:5;background:rgba(0,0,0,.6);border:1px solid var(--dim);padding:4px 7px;cursor:pointer;color:var(--silver)}
+.lightb.on{background:#fff;color:#000;border-color:#fff}
+.lightb[hidden]{display:none}
 .cap{position:absolute;left:8px;right:8px;bottom:8px;z-index:2;text-align:center;pointer-events:none}
 .cap span{display:inline-block;background:rgba(0,0,0,.74);padding:3px 8px;font-size:13px;font-weight:500;line-height:1.3;color:#fff}
 .cap.dim span{font-size:9px;font-weight:400;letter-spacing:.14em;color:var(--silver);text-transform:uppercase}
@@ -64,7 +67,7 @@ button{font:inherit;color:inherit}
 <section class="stage" id="stage">
   <div class="empty"><b>NO SIGNAL</b><span>Tap here to record or choose a clip of someone answering a question, face well lit.</span><input class="pick" type="file" id="fileStage" accept="video/*" aria-label="Record or choose a video"></div>
   <video id="vid" playsinline preload="auto"></video><canvas id="ov"></canvas>
-  <div class="hud k" id="hud">SUBJECT 01</div><div class="cap" id="cap" aria-live="off"></div><div class="scan"></div>
+  <div class="hud k" id="hud">SUBJECT 01</div><div class="cap" id="cap" aria-live="off"></div><button class="lightb k" id="lightBtn" type="button" hidden>LIGHT OFF</button><div class="scan"></div>
 </section>
 
 <style>
@@ -143,7 +146,7 @@ button{font:inherit;color:inherit}
 </section>
 <div class="log" id="log"></div>
 <div class="ctl">
-  <div class="btn solid">RECORD<input class="pick" type="file" id="fileCam" accept="video/*" capture="environment" aria-label="Record a clip with the back camera"></div>
+  <button class="btn solid" id="liveBtn" type="button">LIVE</button>
   <div class="btn">LOAD<input class="pick" type="file" id="filePick" accept="video/*" aria-label="Choose a video"></div>
   <button class="btn" id="playBtn" type="button" disabled>PLAY</button>
   <button class="btn" id="markBtn" type="button" disabled>MARK</button>
@@ -357,7 +360,7 @@ function drawOverlay(lm){
   octx.textBaseline = 'middle';
   /* status label */
   octx.font = '500 9px "IBM Plex Mono",monospace';
-  const lab = '\u25CF FACIAL MAPPING // ACTIVE', lw = octx.measureText(lab).width;
+  const lab = S.live ? '\u25CF LIVE // FACIAL MAPPING ACTIVE' : '\u25CF FACIAL MAPPING // ACTIVE', lw = octx.measureText(lab).width;
   const lx = Math.max(4, Math.min(w - lw - 4, X0)), ly = Math.max(8, Y0 - 9);
   octx.fillStyle = 'rgba(0,0,0,.55)'; octx.fillRect(lx - 3, ly - 7, lw + 6, 14);
   octx.fillStyle = MESH; octx.fillText(lab, lx, ly + .5);
@@ -408,6 +411,7 @@ function drawGaze(){
 }
 
 /* ---------- lie / truth trace ---------- */
+const curT = () => S.live ? (performance.now() - S.t0) / 1000 : video.getAttribute('src') ? video.currentTime : (S.frozenT || 0);
 function clipLen(){ const d = video.duration; return isFinite(d) && d > 0 ? d : Math.max(1, S.samples.length / 10); }
 const GUT = 34;
 function drawTimeline(){
@@ -424,7 +428,7 @@ function drawTimeline(){
   for (const v of [0, 100]) { g.beginPath(); g.moveTo(GUT, Y(v) + .5); g.lineTo(w, Y(v) + .5); g.stroke(); }
   g.strokeStyle = '#5a5a5a'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(GUT, Y(50) + .5); g.lineTo(w, Y(50) + .5); g.stroke(); g.setLineDash([]);
   for (const a of S.answers) { g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(X(a.t0), top, Math.max(2, X(a.t1) - X(a.t0)), bot - top); }
-  if (S.marking != null) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(X(S.marking), top, Math.max(1, X(video.currentTime) - X(S.marking)), bot - top); }
+  if (S.marking != null) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(X(S.marking), top, Math.max(1, X(curT()) - X(S.marking)), bot - top); }
   g.lineWidth = 2; g.lineCap = 'round';
   let prev = null;
   for (let i = 0; i < S.samples.length; i++) {
@@ -435,10 +439,10 @@ function drawTimeline(){
   }
   g.fillStyle = '#fff';
   for (const e of S.events) g.fillRect(Math.round(X(e.t)) - .5, bot + 3, 1.5, 6);
-  if (S.loaded) { const x = X(video.currentTime); g.fillRect(Math.round(x) - .5, top - 3, 1, bot - top + 6); g.beginPath(); g.arc(x, Y(S.score), 3, 0, 7); g.fill(); }
+  if (S.loaded) { const x = X(curT()); g.fillRect(Math.round(x) - .5, top - 3, 1, bot - top + 6); g.beginPath(); g.arc(x, Y(S.score), 3, 0, 7); g.fill(); }
 }
 $('tl').addEventListener('click', e => {
-  if (!S.loaded) return;
+  if (!S.loaded || S.live) return;
   const r = e.currentTarget.getBoundingClientRect();
   seek((e.clientX - r.left - GUT) / (r.width - GUT) * clipLen());
 });
@@ -465,7 +469,7 @@ function stats(t0, t1){
 }
 function markReset(){ S.marking = null; $('markBtn').textContent = 'MARK'; $('markBtn').classList.remove('solid'); }
 $('markBtn').addEventListener('click', () => {
-  const t = video.currentTime;
+  const t = curT();
   if (S.marking == null) { S.marking = t; $('markBtn').textContent = 'LOCK'; $('markBtn').classList.add('solid'); setMsg('Answer running · tap LOCK when it ends'); return; }
   const t0 = Math.min(S.marking, t), t1 = Math.max(S.marking, t), st = stats(t0, t1);
   markReset();
@@ -526,7 +530,8 @@ async function startCaptions(file){
 }
 function showCaption(){
   let txt = '', dim = false;
-  if (S.loaded) { const t = video.currentTime, ln = C.lines.find(l => t >= l.t0 && t < l.t1 + 0.35); if (ln) txt = ln.text; else if (C.state) { txt = C.state; dim = true; } }
+  if (S.live) { const recent = LV.text && curT() - LV.textT < 3; if (recent) txt = LV.text.split(/\s+/).slice(-8).join(' '); else if (C.state) { txt = C.state; dim = true; } }
+  else if (S.loaded) { const t = video.currentTime, ln = C.lines.find(l => t >= l.t0 && t < l.t1 + 0.35); if (ln) txt = ln.text; else if (C.state) { txt = C.state; dim = true; } }
   if (txt === C.shown) return;
   C.shown = txt;
   const cap = $('cap'); cap.textContent = ''; cap.classList.toggle('dim', dim);
@@ -537,10 +542,10 @@ function showCaption(){
 let lastSlow = 0;
 function render(){
   showScore();
-  const live = S.loaded && !video.paused && !video.ended;
+  const live = S.live || (S.loaded && !video.paused && !video.ended);
   $('stage').classList.toggle('live', live && !!model);
   if (model) { $('status').classList.toggle('on', S.loaded && S.face); $('statusText').textContent = !S.loaded ? 'Ready' : S.face ? 'Tracking' : 'No face'; }
-  $('clock').textContent = (S.loaded ? video.currentTime : 0).toFixed(2).padStart(5, '0') + ' s';
+  $('clock').textContent = (S.loaded ? curT() : 0).toFixed(2).padStart(5, '0') + ' s';
   const now = performance.now();
   if (now - lastSlow > 120) {
     lastSlow = now;
@@ -587,30 +592,117 @@ function tick(t){
 }
 let lastCT = -1;
 function frameLoop(){
-  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((now, meta) => { tick(meta.mediaTime); frameLoop(); });
-  else requestAnimationFrame(() => { if (video.currentTime !== lastCT) { lastCT = video.currentTime; tick(lastCT); } frameLoop(); });
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((now, meta) => { tick(S.live ? curT() : meta.mediaTime); frameLoop(); });
+  else requestAnimationFrame(() => { if (S.live) tick(curT()); else if (video.currentTime !== lastCT) { lastCT = video.currentTime; tick(lastCT); } frameLoop(); });
 }
 let url = null, clipNo = 0;
+function resetSession(){
+  Object.assign(S, { score: 50, lastT: null, face: false, events: [], samples: [], answers: [], marking: null, blinks: [], gazeT: [], gazeBreaks: 0, blinkRate: null, sig: null, gd: null, lip: newLip(), loaded: false, live: false, t0: 0 });
+  trail.length = 0; markReset(); renderLog();
+}
+
+/* ---------- live camera: works on the hosted site (Safari or Chrome), not inside the Claude app ---------- */
+const SITE = 'https://jpd-coder.github.io/AI-Lie-Detector/';
+const LV = { stream: null, facing: 'user', rec: null, text: '', textT: 0, tail: '', torch: false };
+async function getCam(facing){
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+}
+function camError(e){
+  const blocked = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+  const inHost = location.hostname.endsWith('github.io');
+  if (blocked && inHost) setMsg('Camera blocked · allow camera access in your browser settings', true);
+  else setMsg('Live camera needs the web version · open ' + SITE.replace('https://', '') + ' in Safari', true);
+}
+async function startLive(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camError(); return; }
+  let st;
+  try { st = await getCam(LV.facing); } catch (e) { camError(e); return; }
+  if (url) { URL.revokeObjectURL(url); url = null; }
+  stopLive(true); resetSession();
+  C.id++; C.lines = []; C.words = []; C.state = '';
+  LV.stream = st; S.live = true; S.t0 = performance.now();
+  video.removeAttribute('src'); video.muted = true; video.srcObject = st;
+  $('liveBtn').textContent = 'STOP'; $('playBtn').textContent = 'FLIP'; $('playBtn').disabled = false;
+  setupTorch(); startSpeech();
+}
+function stopLive(silent){
+  if (!LV.stream) return;
+  LV.stream.getTracks().forEach(t => t.stop()); LV.stream = null;
+  stopSpeech();
+  const end = curT();
+  S.live = false; S.frozenT = end;
+  video.pause(); video.srcObject = null;
+  $('liveBtn').textContent = 'LIVE'; $('playBtn').textContent = 'PLAY'; $('playBtn').disabled = true;
+  $('lightBtn').hidden = true; $('lightBtn').classList.remove('on');
+  drawOverlay(null); drawMouth(null);
+  if (!silent) { const s2 = stats(0, end); if (s2) { S.score = s2.avg; setMsg(`Session index ${s2.avg.toFixed(1)} · peak ${s2.peak.toFixed(1)} at ${fmt(s2.peakT)}`); } }
+}
+async function flipCam(){
+  const next = LV.facing === 'user' ? 'environment' : 'user';
+  let st;
+  try { st = await getCam(next); } catch (e) { setMsg('Could not switch cameras', true); return; }
+  LV.stream.getVideoTracks().forEach(t => t.stop());
+  LV.stream = st; LV.facing = next; video.srcObject = st; video.play().catch(() => {});
+  S.lastT = null; setupTorch();
+}
+function setupTorch(){
+  const b = $('lightBtn'); b.hidden = true; b.classList.remove('on'); b.textContent = 'LIGHT OFF'; LV.torch = false;
+  const tr = LV.stream && LV.stream.getVideoTracks()[0];
+  let cap = {}; try { cap = tr && tr.getCapabilities ? tr.getCapabilities() : {}; } catch (_) {}
+  if (cap && cap.torch) b.hidden = false;
+}
+$('lightBtn').addEventListener('click', async () => {
+  const tr = LV.stream && LV.stream.getVideoTracks()[0]; if (!tr) return;
+  const want = !LV.torch;
+  try { await tr.applyConstraints({ advanced: [{ torch: want }] }); LV.torch = want; $('lightBtn').classList.toggle('on', want); $('lightBtn').textContent = want ? 'LIGHT ON' : 'LIGHT OFF'; }
+  catch (_) { setMsg('This camera cannot turn its light on', true); }
+});
+function startSpeech(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  LV.text = ''; LV.tail = '';
+  if (!SR) { C.state = 'Live captions not supported in this browser'; return; }
+  const rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i], txt = res[0].transcript.trim();
+      if (!txt) continue;
+      if (res.isFinal) {
+        const t = curT(), ws = txt.split(/\s+/);
+        ws.forEach((w, j) => C.words.push({ t: t - (ws.length - j) * 0.3, w }));
+        LV.tail = (LV.tail + ' ' + txt).trim().split(/\s+/).slice(-20).join(' ');
+        renderLog();
+      } else interim += ' ' + txt;
+    }
+    LV.text = (LV.tail + interim).trim(); LV.textT = curT();
+  };
+  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { C.state = 'Microphone blocked · captions off'; LV.rec = null; } };
+  rec.onend = () => { if (LV.rec === rec && S.live) { try { rec.start(); } catch (_) {} } };
+  LV.rec = rec; C.state = 'Listening';
+  try { rec.start(); } catch (_) { C.state = 'Live captions unavailable'; LV.rec = null; }
+}
+function stopSpeech(){ const rec = LV.rec; LV.rec = null; if (rec) { try { rec.stop(); } catch (_) {} } }
+$('liveBtn').addEventListener('click', () => { if (S.live) stopLive(false); else startLive(); });
+
 function loadFile(file){
   if (!file) return;
   if (url) URL.revokeObjectURL(url);
   url = URL.createObjectURL(file);
-  Object.assign(S, { score: 50, lastT: null, face: false, events: [], samples: [], answers: [], marking: null, blinks: [], gazeT: [], gazeBreaks: 0, blinkRate: null, sig: null, gd: null, lip: newLip(), loaded: false });
-  trail.length = 0; markReset(); renderLog();
+  stopLive(true); resetSession();
   video.src = url; video.load();
   setMsg('Loading clip'); startCaptions(file);
 }
-for (const id of ['fileCam', 'filePick', 'fileStage']) $(id).addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+for (const id of ['filePick', 'fileStage']) $(id).addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
 video.addEventListener('loadeddata', () => {
   S.loaded = true; clipNo++;
   $('stage').classList.add('has'); $('playBtn').disabled = false; $('markBtn').disabled = false;
   $('hud').textContent = 'SUBJECT ' + String(clipNo).padStart(2, '0');
   setMsg();
-  video.play().catch(() => setMsg('Tap PLAY to start the reading', true));
+  video.play().catch(() => setMsg(S.live ? 'Tap the video to start the camera' : 'Tap PLAY to start the reading', true));
 });
 video.addEventListener('error', () => { if (video.src) setMsg('Could not open this video · try MP4 or MOV', true); });
-video.addEventListener('play', () => { $('playBtn').textContent = 'PAUSE'; });
-video.addEventListener('pause', () => { $('playBtn').textContent = video.ended ? 'REPLAY' : 'PLAY'; });
+video.addEventListener('play', () => { if (!S.live) $('playBtn').textContent = 'PAUSE'; });
+video.addEventListener('pause', () => { if (!S.live && video.src) $('playBtn').textContent = video.ended ? 'REPLAY' : 'PLAY'; });
 video.addEventListener('seeked', () => { if (video.paused) tick(video.currentTime); });
 video.addEventListener('ended', () => {
   const st = stats(0, clipLen());
@@ -618,6 +710,7 @@ video.addEventListener('ended', () => {
   $('playBtn').textContent = 'REPLAY'; drawOverlay(null); drawMouth(null);
 });
 $('playBtn').addEventListener('click', () => {
+  if (S.live) { flipCam(); return; }
   if (video.ended) { setMsg(); video.currentTime = 0; }
   if (video.paused) video.play().catch(() => {}); else video.pause();
 });

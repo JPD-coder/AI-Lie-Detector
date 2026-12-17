@@ -2,7 +2,13 @@
 
 A one-screen, phone-first lie detector that reads a face in a video clip. Built for entertainment: facial cues cannot prove that someone is lying.
 
+## Live site
+
+https://jpd-coder.github.io/AI-Lie-Detector/ — open it in Safari or Chrome and tap LIVE to read a face in real time.
+
 ## What it does
+
+- **Live mode:** real-time reading from the front or back camera (FLIP), live captions from the microphone, and a LIGHT toggle where the browser allows it.
 
 - **Face mapping:** green dot mesh over the face with corner brackets and a LYING / UNSURE / TRUTH tag.
 - **Raw index (0–100):** live score with a verdict: Truth, Leans Truth, Unsure, Leans Lie, Lie. Color runs from dark red at 0 (not lying) through yellow at 50 to bright green at 100 (lying).
@@ -23,7 +29,7 @@ The page needs to be served over HTTP (it loads a web worker and model files), n
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000. Record uses the back camera (turn on its light from the camera screen); Load picks a saved clip.
+Then open http://localhost:8000. LIVE starts the camera; LOAD records or picks a saved clip.
 
 ## How the score works
 
