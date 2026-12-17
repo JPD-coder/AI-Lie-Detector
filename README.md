@@ -15,8 +15,10 @@ https://jpd-coder.github.io/AI-Lie-Detector/ — open it in Safari or Chrome and
 - **Lie/truth trace:** the index over the whole clip; tap to jump to a moment.
 - **Microexpressions:** flags expression flashes under half a second (brow, eyelid, nose, lip).
 - **Telemetry:** blink rate, gaze breaks with a gaze reticle, head movement, clip average and peak.
-- **Lip reader:** magnified mouth view, current mouth shape (AH, EE, EH, OH, OO, MBP, FV), speech rate and lip press.
-- **Spoken words:** shown in the lip reader row, from the live microphone or transcribed from a clip's audio.
+- **LIP button:** turns on lip reading: magnified mouth view, mouth shape, whether the subject's lips are moving, and the subject's words. Words heard while the subject's lips are still (for example the person holding the phone) are ignored.
+- **Silent faces:** a face that isn't speaking reads NOT SPEAKING instead of a lie score.
+- **REC:** records a live session (video, overlay, score and sound) and saves it to Photos or Files.
+- **Animals:** when no human face is in view, dogs, cats, birds, horses and other common animals are spotted and boxed. They get no lie reading.
 - **Answers:** Mark and Lock an answer to score it on its own, with its spoken words.
 
 Everything runs on the device. No video or audio is uploaded.
@@ -41,13 +43,14 @@ The first second of tracking sets the face's resting state. The index rises with
 | --- | --- |
 | `index.html` | The whole app: layout, scoring and drawing |
 | `vision_bundle.js`, `wasm/` | MediaPipe Tasks Vision runtime |
-| `face_model_b64.txt` | MediaPipe Face Landmarker model, base64 encoded |
+| `face_landmarker.task`, `face_model_b64.txt` | MediaPipe Face Landmarker model (binary, and a base64 copy for hosts that can't serve it) |
+| `efficientdet_lite0.tflite`, `animal_model_b64.txt` | EfficientDet-Lite0 object detector for animals (binary and base64) |
 | `asr_worker.js`, `transformers.min.js`, `ort/` | Speech-to-text worker (Transformers.js + ONNX Runtime Web) |
 | `models/`, `asr/` | Whisper tiny (quantized) config and weights, weights base64 encoded in parts |
 
 ## Third-party components
 
-- MediaPipe Tasks Vision 0.10.14 and Face Landmarker model: Apache License 2.0, Google
+- MediaPipe Tasks Vision 0.10.14, Face Landmarker and EfficientDet-Lite0 models: Apache License 2.0, Google
 - Transformers.js 2.17.2: Apache License 2.0, Hugging Face
 - ONNX Runtime Web: MIT License, Microsoft
 - Whisper tiny weights (Xenova ONNX export): MIT License, OpenAI

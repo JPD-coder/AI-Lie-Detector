@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI lie detector</title>
-<meta name="claude:search" content="An entertainment lie detector that reads a face in a video clip, laid out as a one-screen instrument panel for a phone. Go live with the back camera, or record or choose a clip, and it tracks microexpressions, blinks, gaze and head movement, then shows a live raw index from 0 to 100 with a verdict and a lie and truth trace, colored dark red for not lying, yellow for unsure and bright green for lying. A green dot mesh maps the face with a verdict tag beside it. A lip reader row shows mouth shapes and the words the person says. Black, white and grey high-tech interface. Also called a truth meter or tells meter.">
+<meta name="claude:search" content="An entertainment lie detector that reads a face in a video clip, laid out as a one-screen instrument panel for a phone. Go live with the back camera, also spotting animals, or record or choose a clip, and it tracks microexpressions, blinks, gaze and head movement, then shows a live raw index from 0 to 100 with a verdict and a lie and truth trace, colored dark red for not lying, yellow for unsure and bright green for lying. A green dot mesh maps the face with a verdict tag beside it. A lip reader row shows mouth shapes and the words the person says. Black, white and grey high-tech interface. Also called a truth meter or tells meter.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -65,7 +65,7 @@ button{font:inherit;color:inherit}
 .opt span{font-size:12px;letter-spacing:0;color:#a8a8a8}
 .opt.main{background:#fff;border-color:#fff;color:#000}
 .opt.main span{color:#444}
-.opt.main b::before{content:"\25CF  ";color:#1fd760}
+#optLive b::before{content:"\25CF  ";color:#1fd760}
 .opt.cancel{align-items:center;padding:13px;border-color:var(--line);background:var(--panel);color:var(--silver);font-size:12px;letter-spacing:.16em}
 .lightb{position:absolute;right:6px;top:6px;z-index:5;background:rgba(0,0,0,.6);border:1px solid var(--dim);padding:4px 7px;cursor:pointer;color:var(--silver)}
 .lightb.on{background:#fff;color:#000;border-color:#fff}
@@ -81,6 +81,10 @@ button{font:inherit;color:inherit}
     <div class="opt"><b>RECORD VIDEO</b><span>Film a clip, then read it</span><input class="pick" type="file" id="fileRec" accept="video/*" capture="environment" aria-label="Record a video"></div>
     <div class="opt"><b>CHOOSE VIDEO</b><span>Pick a saved clip</span><input class="pick" type="file" id="fileStage" accept="video/*" aria-label="Choose a saved video"></div>
     <button class="opt cancel" id="optCancel" type="button">CANCEL</button>
+  </div>
+  <div class="menu" id="saveSheet" hidden>
+    <button class="opt main" id="saveBtn" type="button"><b>SAVE RECORDING</b><span>Save to Photos or Files, or share it</span></button>
+    <button class="opt cancel" id="discardBtn" type="button">DISCARD</button>
   </div>
   <video id="vid" playsinline preload="auto"></video><canvas id="ov"></canvas>
   <div class="hud k" id="hud">SUBJECT 01</div><div class="cap" id="cap" aria-live="off"></div><button class="lightb k" id="lightBtn" type="button" hidden>LIGHT OFF</button><div class="scan"></div>
@@ -133,8 +137,10 @@ button{font:inherit;color:inherit}
 .log button{cursor:pointer}
 .log button b{font-weight:600}
 .log span{border:0;background:none;padding:0;color:var(--mute);flex:1 1 auto;text-align:center}
-.ctl{flex:none;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.btn{position:relative;display:flex;align-items:center;justify-content:center;height:38px;border:1px solid var(--dim);background:var(--panel);font-weight:600;font-size:11px;letter-spacing:.14em;cursor:pointer;border-radius:0;padding:0 2px;white-space:nowrap}
+.ctl{flex:none;display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.btn{position:relative;display:flex;align-items:center;justify-content:center;height:38px;border:1px solid var(--dim);background:var(--panel);font-weight:600;font-size:11px;letter-spacing:.06em;cursor:pointer;border-radius:0;padding:0 2px;white-space:nowrap}
+.btn.rec{background:#fff;color:#000;border-color:#fff}
+.btn.rec::before{content:"\25CF";color:#e0201a;margin-right:5px;animation:pulse 1s steps(2) infinite}
 .btn.solid{background:var(--white);color:#000;border-color:var(--white)}
 .btn:disabled{opacity:.35;cursor:default}
 .pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;z-index:4}
@@ -166,13 +172,14 @@ button{font:inherit;color:inherit}
   <button class="btn solid" id="liveBtn" type="button">LIVE</button>
   <div class="btn">LOAD<input class="pick" type="file" id="filePick" accept="video/*" aria-label="Choose a video"></div>
   <button class="btn" id="playBtn" type="button" disabled>PLAY</button>
+  <button class="btn" id="lipBtn" type="button" aria-pressed="false">LIP</button>
   <button class="btn" id="markBtn" type="button" disabled>MARK</button>
 </div>
 <div class="foot" id="msg"></div>
 
 </div>
 <script type="module">
-import { FaceLandmarker, FilesetResolver } from './vision_bundle.js';
+import { FaceLandmarker, FilesetResolver, ObjectDetector } from './vision_bundle.js';
 
 const $ = id => document.getElementById(id);
 const video = $('vid'), ov = $('ov'), octx = ov.getContext('2d');
@@ -204,8 +211,9 @@ const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = Math.fl
 /* ---------- state ---------- */
 const S = { score: 50, lastT: null, face: false, micro: 0, gazeAway: 0, head: 0, talk: 0,
   blinks: [], gazeT: [], blinkOn: false, gazeOn: false, gazeBreaks: 0, gb: null, obs0: null, prevJaw: null, prevNose: null,
-  events: [], samples: [], answers: [], marking: null, flash: null, blinkRate: null, loaded: false };
-const newLip = () => ({ shape: 'REST', cand: 'REST', candT: 0, tape: [], syl: [], syOn: false, jf: null, js: null, rate: null, speaking: false, press: 0 });
+  events: [], samples: [], answers: [], marking: null, flash: null, blinkRate: null, loaded: false, spk: [], silent: true };
+const newLip = () => ({ shape: 'REST', cand: 'REST', candT: 0, tape: [], syl: [], syOn: false, jf: null, js: null, rate: null, speaking: false, press: 0, hist: [], lastMove: -9, open: 0 });
+let LIPON = false;
 S.lip = newLip();
 window.__S = S;
 
@@ -224,7 +232,7 @@ const CH = [
 ];
 function resetDetectors(t){
   for (const c of CH) { c.v = null; c.base = null; c.on = false; c.last = -9; }
-  S.lip.syl = []; S.lip.jf = S.lip.js = null; S.lip.syOn = false;
+  S.lip.syl = []; S.lip.jf = S.lip.js = null; S.lip.syOn = false; S.lip.hist = []; S.lip.lastMove = -9;
   S.lastT = t; S.obs0 = t; S.prevJaw = null; S.prevNose = null; S.gb = null;
   S.blinkOn = false; S.gazeOn = false; S.micro = 0; S.gazeAway = 0; S.head = 0; S.talk = 0;
   S.events = S.events.filter(e => e.t < t - 0.05);
@@ -299,24 +307,34 @@ function analyze(res, t){
     const L = S.lip;
     if (shape !== L.cand) { L.cand = shape; L.candT = t; }
     else if (shape !== L.shape && t - L.candT >= 0.06) { L.shape = shape; if (shape !== 'REST') { L.tape.push(shape); if (L.tape.length > 9) L.tape.shift(); } }
-    L.jf = L.jf == null ? jw : ema(L.jf, jw, dt, 0.05); L.js = L.js == null ? jw : ema(L.js, jw, dt, 0.4);
-    if (!L.syOn && L.jf - L.js > 0.02) { L.syOn = true; L.syl.push(t); } else if (L.syOn && L.jf - L.js < 0.004) L.syOn = false;
+    /* lip opening relative to mouth width: the subject is speaking when it keeps opening and closing */
+    { const W2 = video.videoWidth, H2 = video.videoHeight;
+      const gap = Math.hypot((lm[13].x - lm[14].x) * W2, (lm[13].y - lm[14].y) * H2), mw = Math.hypot((lm[61].x - lm[291].x) * W2, (lm[61].y - lm[291].y) * H2) || 1;
+      L.open = gap / mw; L.hist.push([t, L.open]); while (L.hist.length && L.hist[0][0] < t - 1) L.hist.shift();
+      let mn = 9, mx = -9; for (const h2 of L.hist) { if (h2[1] < mn) mn = h2[1]; if (h2[1] > mx) mx = h2[1]; }
+      if (mx - mn > 0.075 && t - S.obs0 > 0.5) L.lastMove = t; }
+    L.jf = L.jf == null ? L.open : ema(L.jf, L.open, dt, 0.05); L.js = L.js == null ? L.open : ema(L.js, L.open, dt, 0.4);
+    if (!L.syOn && L.jf - L.js > 0.035) { L.syOn = true; L.syl.push(t); } else if (L.syOn && L.jf - L.js < 0.008) L.syOn = false;
     L.syl = L.syl.filter(x => x > t - 3 && x <= t);
     const lspan = Math.min(3, t - S.obs0);
     L.rate = lspan > 1 ? L.syl.length / lspan : null;
-    L.speaking = L.syl.length > 0 && t - L.syl[L.syl.length - 1] < 0.8;
+    L.speaking = t - L.lastMove < 0.5;
     L.press = press;
     /* blink rate per minute over the last 20 s */
     const span = Math.min(20, t - S.obs0);
     S.blinkRate = span < 4 ? null : S.blinks.filter(x => x > t - 20 && x <= t).length / span * 60;
-    const bl = S.blinkRate == null ? 0 : S.blinkRate > 26 ? Math.min(1, (S.blinkRate - 26) / 30) : (S.blinkRate < 5 && span > 10 ? 0.3 : 0);
+    const bl = S.blinkRate == null ? 0 : S.blinkRate > 26 ? Math.min(1, (S.blinkRate - 26) / 30) : 0;
     const gz = Math.min(1, S.gazeAway / 0.5), hd = Math.max(0, Math.min(1, (S.head - 0.25) / 0.9));
     const T = 0.5 * Math.min(1, S.micro) + 0.2 * gz + 0.15 * bl + 0.15 * hd;
     target = 100 / (1 + Math.exp(-(T - 0.22) * 9));
+    S.silent = !(S.lip.speaking || t - S.lip.lastMove < 1.5);
+    if (S.silent) target = 50;
     S.sig = { micro: Math.min(1, S.micro), bl, gz, hd };
   }
-  S.score = ema(S.score, target, dt, S.face ? 1.0 : 2.5);
-  S.samples[Math.floor(t * 10)] = S.score;
+  if (!S.face) S.silent = true;
+  S.score = ema(S.score, target, dt, S.face && !S.silent ? 1.0 : 2.0);
+  S.samples[Math.floor(t * 10)] = S.silent ? null : S.score;
+  S.spk[Math.floor(t * 10)] = S.face && S.lip.speaking ? 1 : 0;
   drawOverlay(lm); drawMouth(lm);
 }
 
@@ -325,8 +343,9 @@ function showScore(){
   const v = S.score, n = $('num'), vd = $('verdict');
   n.textContent = v.toFixed(3).padStart(6, '0');
   if (!S.loaded) { n.style.color = ''; vd.textContent = 'STANDBY'; vd.style.color = ''; return; }
-  n.style.color = textColor(v);
-  vd.textContent = S.face || video.ended ? verdictFor(v) : 'NO FACE'; vd.style.color = S.face || video.ended ? textColor(v) : '';
+  const quiet = S.silent && !video.ended && (S.live || !video.paused);
+  n.style.color = quiet || (!S.face && S.animal) ? 'var(--mute)' : textColor(v);
+  vd.textContent = !S.face && S.animal ? S.animal.name.toUpperCase() : !S.face && !video.ended ? 'NO FACE' : quiet ? 'NOT SPEAKING' : verdictFor(v); vd.style.color = S.face && !quiet || (video.ended && !S.animal) ? textColor(v) : '';
 }
 
 /* ---------- overlay on the video ---------- */
@@ -382,11 +401,22 @@ function drawOverlay(lm){
   octx.fillStyle = 'rgba(0,0,0,.55)'; octx.fillRect(lx - 3, ly - 7, lw + 6, 14);
   octx.fillStyle = MESH; octx.fillText(lab, lx, ly + .5);
   /* verdict tag beside the face, colored on the 0-100 scale */
-  const vtxt = S.score > 60 ? 'LYING' : S.score < 40 ? 'TRUTH' : 'UNSURE';
+  if (LIPON) {
+    octx.strokeStyle = '#fff'; octx.lineWidth = 2; octx.beginPath();
+    for (const e of FaceLandmarker.FACE_LANDMARKS_LIPS) { octx.moveTo(PX(lm[e.start]), PY(lm[e.start])); octx.lineTo(PX(lm[e.end]), PY(lm[e.end])); }
+    octx.stroke();
+    octx.font = '600 9px "IBM Plex Mono",monospace';
+    const mt = S.lip.speaking ? 'LIPS MOVING' : 'LIPS STILL', mx2 = PX(lm[291]) + 6, my2 = PY(lm[291]);
+    const mw2 = octx.measureText(mt).width + 8, mxx = Math.min(w - mw2 - 2, mx2);
+    octx.fillStyle = S.lip.speaking ? '#fff' : 'rgba(0,0,0,.65)'; octx.fillRect(mxx, my2 - 7, mw2, 14);
+    octx.fillStyle = S.lip.speaking ? '#000' : '#cfcfcf'; octx.fillText(mt, mxx + 4, my2 + .5);
+  }
+  const quietTag = S.silent && (S.live || !video.paused);
+  const vtxt = quietTag ? 'SILENT' : S.score > 60 ? 'LYING' : S.score < 40 ? 'TRUTH' : 'UNSURE';
   octx.font = '700 15px "Barlow Condensed","Arial Narrow",Arial,sans-serif';
   const tw = octx.measureText(vtxt).width + 14, tx = X1 + 6 + tw < w - 2 ? X1 + 6 : Math.max(2, X0 - tw - 6), ty = Math.max(2, Y0 + L * 0.2);
-  octx.fillStyle = scoreColor(S.score); octx.fillRect(tx, ty, tw, 22);
-  octx.fillStyle = S.score > 35 ? '#000' : '#fff'; octx.fillText(vtxt, tx + 7, ty + 11.5);
+  octx.fillStyle = quietTag ? '#5e5e5e' : scoreColor(S.score); octx.fillRect(tx, ty, tw, 22);
+  octx.fillStyle = quietTag ? '#fff' : S.score > 35 ? '#000' : '#fff'; octx.fillText(vtxt, tx + 7, ty + 11.5);
   /* index under the face, flash label above it */
   octx.font = '500 10px "IBM Plex Mono",monospace';
   const tagAt = (txt, x, y, inv) => { const t2 = octx.measureText(txt).width + 8; x = Math.max(2, Math.min(w - t2 - 2, x)); octx.fillStyle = inv ? MESH : 'rgba(0,0,0,.65)'; octx.fillRect(x, y, t2, 14); octx.fillStyle = inv ? '#000' : scoreColorText(); octx.fillText(txt, x + 4, y + 7.5); };
@@ -522,10 +552,16 @@ function buildCaptions(chunks){
     for (let i = 0; i < ws.length; i += 6) C.lines.push({ t0: at(i), t1: at(Math.min(ws.length, i + 6)), text: ws.slice(i, i + 6).join(' ') });
   }
 }
-const wordsIn = (t0, t1) => C.words.filter(w => w.t >= t0 - 0.25 && w.t <= t1 + 0.1).map(w => w.w).join(' ');
+function spokeRatio(t0, t1){
+  let n = 0, k = 0;
+  for (let i = Math.floor(Math.max(0, t0) * 10); i <= Math.floor(t1 * 10); i++) { const v = S.spk[i]; if (v == null) continue; n++; k += v; }
+  return n ? k / n : 0;
+}
+const subjectSaid = w => spokeRatio(w.t - 0.6, w.t + 0.4) > 0.2;
+const wordsIn = (t0, t1) => C.words.filter(w => w.t >= t0 - 0.25 && w.t <= t1 + 0.1 && subjectSaid(w)).map(w => w.w).join(' ');
 function capFail(msg){ C.state = msg; C.lines = []; C.words = []; }
 async function startCaptions(file){
-  const id = ++C.id; C.lines = []; C.words = []; C.state = 'Captions · reading audio';
+  const id = ++C.id; C.lines = []; C.words = []; C.state = 'Reading audio';
   let audio;
   try { audio = await decode16k(file); } catch (_) { if (id === C.id) capFail('No audio track · captions off'); return; }
   if (id !== C.id) return;
@@ -534,31 +570,36 @@ async function startCaptions(file){
     catch (_) { capFail('Captions unavailable on this device'); return; }
     C.worker.onmessage = e => {
       const m = e.data;
-      if (m.type === 'progress') { if (!C.lines.length) C.state = 'Captions · loading speech model ' + m.pct + '%'; return; }
+      if (m.type === 'progress') { if (!C.lines.length) C.state = 'Loading lip model ' + m.pct + '%'; return; }
       if (m.id !== C.id) return;
-      if (m.type === 'stage') C.state = 'Captions · transcribing speech';
+      if (m.type === 'stage') C.state = 'Reading lips';
       else if (m.type === 'done') { buildCaptions(m.chunks); C.state = C.lines.length ? '' : 'No speech heard'; renderLog(); }
       else if (m.type === 'error') { capFail('Captions unavailable'); console.error(m.message); }
     };
     C.worker.onerror = e => { capFail('Captions unavailable'); C.worker = null; console.error(e.message || e); };
   }
-  C.state = 'Captions · loading speech model';
+  C.state = 'Loading lip model';
   C.worker.postMessage({ id, audio }, [audio.buffer]);
 }
+const l0 = ln => Math.max(ln.t0 - 0.3, 0);
 function showCaption(){
   let txt = '', dim = false;
-  if (S.live) { const recent = LV.text && curT() - LV.textT < 3; if (recent) txt = LV.text.split(/\s+/).slice(-8).join(' '); else if (C.state) { txt = C.state; dim = true; } }
-  else if (S.loaded) { const t = video.currentTime, ln = C.lines.find(l => t >= l.t0 && t < l.t1 + 0.35); if (ln) txt = ln.text; else if (C.state) { txt = C.state; dim = true; } }
+  if (!LIPON) { C.capText = ''; C.capState = ''; return; }
+  const t = curT();
+  if (S.live) { const recent = LV.text && t - LV.textT < 3; if (recent) txt = LV.text.split(/\s+/).slice(-8).join(' '); }
+  else if (S.loaded) { const ln = C.lines.find(l => t >= l.t0 && t < l.t1 + 0.35); if (ln && spokeRatio(l0(ln), t) > 0.25) txt = ln.text; }
+  if (!txt) { if (t - (C.dropT || -9) < 2) txt = 'Other voice ignored'; else if (C.state) txt = C.state; dim = !!txt; }
   C.capText = dim ? '' : txt; C.capState = dim ? txt : '';
+  if (!S.live && S.loaded && LIPON) { const ln = C.lines.find(l => t >= l.t0 && t < l.t1); if (ln && !C.capText && t - ln.t0 > 0.5 && spokeRatio(l0(ln), t) <= 0.25) C.dropT = t; }
 }
 
 /* ---------- render loop ---------- */
 let lastSlow = 0;
 function render(){
-  showScore();
+  showScore(); drawComposite();
   const live = S.live || (S.loaded && !video.paused && !video.ended);
   $('stage').classList.toggle('live', live && !!model);
-  if (model) { $('status').classList.toggle('on', S.loaded && S.face); $('statusText').textContent = !S.loaded ? 'Ready' : S.face ? 'Tracking' : 'No face'; }
+  if (model) { $('status').classList.toggle('on', S.loaded && S.face); $('statusText').textContent = !S.loaded ? 'Ready' : S.face ? 'Tracking' : S.animal ? 'Animal' : 'No face'; }
   $('clock').textContent = (S.loaded ? curT() : 0).toFixed(2).padStart(5, '0') + ' s';
   const now = performance.now();
   if (now - lastSlow > 120) {
@@ -572,10 +613,10 @@ function render(){
     $('sAvg').textContent = st ? st.avg.toFixed(1) + ' · ' + st.peak.toFixed(1) : '--';
     const L = S.lip, on = S.loaded && S.face;
     $('sShape').textContent = on ? (L.shape === 'REST' ? (L.speaking ? 'REST' : 'CLOSED') : L.shape) : '--';
-    $('sRate').textContent = on && L.rate != null ? (L.speaking ? L.rate.toFixed(1) + ' syl/s' : 'SILENT') : '--';
+    $('sRate').textContent = on ? (L.speaking ? (L.rate != null ? L.rate.toFixed(1) + ' syl/s' : 'TALKING') : 'SILENT') : '--';
     $('sPress').textContent = on ? Math.round(L.press * 100) + '%' : '--'; $('mPress').style.width = on ? Math.round(Math.min(1, L.press) * 100) + '%' : '0';
     const lt = $('lipTape'), words = C.capText;
-    lt.textContent = words ? words.toUpperCase() : L.tape.length ? L.tape.join(' ') : (C.capState || '--').toUpperCase();
+    lt.textContent = !LIPON ? 'TAP LIP TO READ' : words ? words.toUpperCase() : (C.capState && /ignored|blocked|not supported|unavailable|loading|reading audio/i.test(C.capState)) ? C.capState.toUpperCase() : L.tape.length ? L.tape.join(' ') : (C.capState || '--').toUpperCase();
     lt.classList.toggle('said', !!words);
     drawTimeline(); drawGaze(); showCaption();
   }
@@ -586,13 +627,34 @@ function render(){
 let model = null, lastTs = 0;
 const BASEMSG = '';
 function setMsg(t, warn){ const m = $('msg'); m.textContent = t || BASEMSG; m.classList.toggle('warn', !!t); }
+/* fetch a model: the raw binary where the host serves it (GitHub Pages), else the base64 copy; reports progress */
+async function fetchModel(bin, b64, onPct){
+  const read = async (res) => {
+    const total = +res.headers.get('content-length') || 0;
+    if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
+    const out = new Uint8Array(total), rd = res.body.getReader(); let off = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; out.set(value, off); off += value.length; onPct && onPct(off / total); }
+    return out.subarray(0, off);
+  };
+  try { const r1 = await fetch(bin); if (r1.ok && !/text|html/.test(r1.headers.get('content-type') || '')) { const b = await read(r1); if (b.length > 100000) return b; } } catch (_) {}
+  const t = (new TextDecoder().decode(await read(await fetch(b64)))).trim(), raw = atob(t), out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let VFS = null;
 async function loadModel(){
   try {
-    const fs = await FilesetResolver.forVisionTasks('./wasm');
-    const b64 = await (await fetch('./face_model_b64.txt')).text(), bin = atob(b64.trim()), buf = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    const pct = f => { if (!model) $('statusText').textContent = 'Loading ' + Math.round(f * 100) + '%'; };
+    const [fs, buf] = await Promise.all([FilesetResolver.forVisionTasks('./wasm'), fetchModel('./face_landmarker.task', './face_model_b64.txt', pct)]);
+    VFS = fs;
+    $('statusText').textContent = 'Starting';
     const make = delegate => FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetBuffer: buf, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
-    try { model = await make('GPU'); } catch (_) { model = await make('CPU'); }
+    /* iPhone: the CPU path starts in a fraction of the time the GPU path needs to compile */
+    const order = IOS ? ['CPU', 'GPU'] : ['GPU', 'CPU'];
+    try { model = await make(order[0]); } catch (_) { model = await make(order[1]); }
+    /* warm-up run so the first real frame shows the scanner at once */
+    try { const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').fillRect(0, 0, 64, 64); lastTs = Math.max(lastTs + 1, performance.now()); model.detectForVideo(c, lastTs); } catch (_) {}
     if (S.loaded) tick(video.currentTime);
   } catch (err) {
     $('statusText').textContent = 'Model failed';
@@ -600,11 +662,49 @@ async function loadModel(){
     console.error(err);
   }
 }
+const ANIMALS = ['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe'];
+const AN = { det: null, loading: false, ts: 0, n: 0 };
+async function loadAnimals(){
+  if (AN.det || AN.loading || !VFS) return;
+  AN.loading = true;
+  try {
+    const buf = await fetchModel('./efficientdet_lite0.tflite', './animal_model_b64.txt');
+    AN.det = await ObjectDetector.createFromOptions(VFS, { baseOptions: { modelAssetBuffer: buf, delegate: 'CPU' }, runningMode: 'VIDEO', scoreThreshold: 0.35, maxResults: 3, categoryAllowlist: ANIMALS });
+  } catch (err) { console.error(err); }
+  AN.loading = false;
+}
+function animalStep(t){
+  if (!AN.det) { loadAnimals(); return; }
+  if (++AN.n % 3) return;
+  AN.ts = Math.max(AN.ts + 1, performance.now());
+  let out; try { out = AN.det.detectForVideo(video, AN.ts); } catch (_) { return; }
+  const d = out && out.detections && out.detections[0];
+  if (d) S.animal = { name: d.categories[0].categoryName, score: d.categories[0].score, box: d.boundingBox, t };
+  else if (S.animal && t - S.animal.t > 0.6) S.animal = null;
+}
+function drawAnimal(){
+  const a = S.animal; if (!a || !video.videoWidth) return;
+  const w = ov.clientWidth, h = ov.clientHeight, k = Math.min(w / video.videoWidth, h / video.videoHeight);
+  const ox = (w - video.videoWidth * k) / 2, oy = (h - video.videoHeight * k) / 2, b = a.box;
+  const X0 = ox + b.originX * k, Y0 = oy + b.originY * k, X1 = X0 + b.width * k, Y1 = Y0 + b.height * k, L = Math.max(10, (X1 - X0) * 0.14);
+  octx.strokeStyle = MESH; octx.lineWidth = 2; octx.beginPath();
+  for (const [cx, cy, sx, sy] of [[X0, Y0, 1, 1], [X1, Y0, -1, 1], [X0, Y1, 1, -1], [X1, Y1, -1, -1]]) { octx.moveTo(cx + sx * L, cy); octx.lineTo(cx, cy); octx.lineTo(cx, cy + sy * L); }
+  octx.stroke();
+  octx.textBaseline = 'middle'; octx.font = '500 9px "IBM Plex Mono",monospace';
+  const lab = '\u25CF ANIMAL // ' + a.name.toUpperCase() + ' ' + Math.round(a.score * 100) + '%', lw = octx.measureText(lab).width;
+  const lx = Math.max(4, Math.min(w - lw - 4, X0)), ly = Y0 - 9 < 28 ? Y0 + 14 : Y0 - 9;
+  octx.fillStyle = 'rgba(0,0,0,.55)'; octx.fillRect(lx - 3, ly - 7, lw + 6, 14);
+  octx.fillStyle = MESH; octx.fillText(lab, lx, ly + .5);
+}
 function tick(t){
   if (!model || video.readyState < 2 || !video.videoWidth) return;
   lastTs = Math.max(lastTs + 1, performance.now());
   let res; try { res = model.detectForVideo(video, lastTs); } catch (err) { console.error(err); return; }
+  const hasFace = !!(res.faceLandmarks && res.faceLandmarks.length);
+  if (hasFace) { S.noFaceSince = null; S.animal = null; }
+  else { if (S.noFaceSince == null || t < S.noFaceSince) S.noFaceSince = t; if (t - S.noFaceSince > 0.8) animalStep(t); }
   analyze(res, t);
+  if (!hasFace) drawAnimal();
 }
 let lastCT = -1;
 function frameLoop(){
@@ -613,7 +713,7 @@ function frameLoop(){
 }
 let url = null, clipNo = 0;
 function resetSession(){
-  Object.assign(S, { score: 50, lastT: null, face: false, events: [], samples: [], answers: [], marking: null, blinks: [], gazeT: [], gazeBreaks: 0, blinkRate: null, sig: null, gd: null, lip: newLip(), loaded: false, live: false, t0: 0 });
+  Object.assign(S, { score: 50, lastT: null, face: false, silent: true, spk: [], file: null, animal: null, noFaceSince: null, events: [], samples: [], answers: [], marking: null, blinks: [], gazeT: [], gazeBreaks: 0, blinkRate: null, sig: null, gd: null, lip: newLip(), loaded: false, live: false, t0: 0 });
   trail.length = 0; markReset(); renderLog();
 }
 
@@ -638,11 +738,12 @@ async function startLive(){
   C.id++; C.lines = []; C.words = []; C.state = '';
   LV.stream = st; S.live = true; S.t0 = performance.now();
   video.removeAttribute('src'); video.muted = true; video.srcObject = st;
-  $('liveBtn').textContent = 'STOP'; $('playBtn').textContent = 'PLAY'; $('playBtn').disabled = true;
-  setupTorch(); startSpeech();
+  $('liveBtn').textContent = 'STOP'; $('playBtn').textContent = 'REC'; $('playBtn').disabled = false;
+  setupTorch(); if (LIPON) startSpeech();
 }
 function stopLive(silent){
   if (!LV.stream) return;
+  stopRec();
   LV.stream.getTracks().forEach(t => t.stop()); LV.stream = null;
   stopSpeech();
   const end = curT();
@@ -676,15 +777,17 @@ $('lightBtn').addEventListener('click', async () => {
 function startSpeech(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   LV.text = ''; LV.tail = '';
-  if (!SR) { C.state = 'Live captions not supported in this browser'; return; }
+  if (!SR) { C.state = 'Words not supported in this browser'; return; }
   const rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
   rec.onresult = e => {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const res = e.results[i], txt = res[0].transcript.trim();
       if (!txt) continue;
+      const t = curT(), ws = txt.split(/\s+/), span = Math.max(1.5, ws.length * 0.4);
+      const fromSubject = spokeRatio(t - span, t) > 0.25;
+      if (!fromSubject) { C.dropT = t; continue; }
       if (res.isFinal) {
-        const t = curT(), ws = txt.split(/\s+/);
         ws.forEach((w, j) => C.words.push({ t: t - (ws.length - j) * 0.3, w }));
         LV.tail = (LV.tail + ' ' + txt).trim().split(/\s+/).slice(-20).join(' ');
         renderLog();
@@ -692,13 +795,89 @@ function startSpeech(){
     }
     LV.text = (LV.tail + interim).trim(); LV.textT = curT();
   };
-  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { C.state = 'Microphone blocked · captions off'; LV.rec = null; } };
-  rec.onend = () => { if (LV.rec === rec && S.live) { try { rec.start(); } catch (_) {} } };
-  LV.rec = rec; C.state = 'Listening';
-  try { rec.start(); } catch (_) { C.state = 'Live captions unavailable'; LV.rec = null; }
+  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { C.state = 'Microphone blocked · words off'; LV.rec = null; } };
+  rec.onend = () => { if (LV.rec === rec && S.live && LIPON) { try { rec.start(); } catch (_) {} } };
+  LV.rec = rec; C.state = 'Reading lips';
+  try { rec.start(); } catch (_) { C.state = 'Words unavailable'; LV.rec = null; }
 }
 function stopSpeech(){ const rec = LV.rec; LV.rec = null; if (rec) { try { rec.stop(); } catch (_) {} } }
 $('liveBtn').addEventListener('click', () => { if (S.live) stopLive(false); else startLive(); });
+$('lipBtn').addEventListener('click', () => {
+  LIPON = !LIPON;
+  $('lipBtn').classList.toggle('solid', LIPON); $('lipBtn').setAttribute('aria-pressed', String(LIPON));
+  if (LIPON) {
+    C.dropT = -9;
+    if (S.live) startSpeech();
+    else if (S.file && C.forFile !== S.file) { C.forFile = S.file; startCaptions(S.file); }
+  } else { stopSpeech(); C.capText = ''; }
+  renderLog();
+});
+
+/* ---------- record the live session: video, overlay and readout ---------- */
+const RC = window.__RC = { rec: null, chunks: [], canvas: null, ctx: null, mic: null, t0: 0, file: null };
+function pickMime(){
+  if (!window.MediaRecorder) return null;
+  for (const m of ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (_) {} }
+  return '';
+}
+function drawComposite(){
+  if (!RC.rec) return;
+  const c = RC.canvas, g = RC.ctx, w = c.width, h = c.height, band = Math.round(h * 0.12), vh0 = h - band;
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  if (video.videoWidth) {
+    const k = Math.min(w / video.videoWidth, vh0 / video.videoHeight), vw = video.videoWidth * k, vh = video.videoHeight * k;
+    const ox = (w - vw) / 2, oy = (vh0 - vh) / 2;
+    try { g.drawImage(video, ox, oy, vw, vh); } catch (_) {}
+    /* overlay is laid out for the on-screen box; map that box's video area onto ours */
+    const sw = ov.width, sh = ov.height, k2 = Math.min(sw / video.videoWidth, sh / video.videoHeight), svw = video.videoWidth * k2, svh = video.videoHeight * k2;
+    try { g.drawImage(ov, (sw - svw) / 2, (sh - svh) / 2, svw, svh, ox, oy, vw, vh); } catch (_) {}
+  }
+  const quiet = S.silent, v = S.score;
+  g.fillStyle = '#050505'; g.fillRect(0, vh0, w, band);
+  g.fillStyle = '#2b2b2b'; g.fillRect(0, vh0, w, 2);
+  g.textBaseline = 'middle';
+  g.font = `600 ${Math.round(band * 0.5)}px "IBM Plex Mono",monospace`; g.fillStyle = quiet ? '#8c8c8c' : textColor(v);
+  g.fillText(v.toFixed(3), band * 0.3, vh0 + band / 2);
+  g.textAlign = 'right'; g.font = `700 ${Math.round(band * 0.38)}px "Barlow Condensed",Arial,sans-serif`;
+  g.fillText(!S.face ? 'NO FACE' : quiet ? 'NOT SPEAKING' : verdictFor(v), w - band * 0.3, vh0 + band / 2);
+  g.textAlign = 'left';
+  g.font = `500 ${Math.round(band * 0.2)}px "IBM Plex Mono",monospace`; g.fillStyle = '#e0201a';
+  g.fillText('\u25CF REC ' + fmt((performance.now() - RC.t0) / 1000), band * 0.3, band * 0.35);
+}
+async function startRec(){
+  const mime = pickMime();
+  if (mime == null) { setMsg('Recording is not supported in this browser', true); return; }
+  const c = RC.canvas || (RC.canvas = document.createElement('canvas'));
+  const vw = video.videoWidth || 720, vh = video.videoHeight || 1280, sc = Math.min(1, 1280 / Math.max(vw, vh));
+  c.width = Math.round(vw * sc / 2) * 2; c.height = Math.round(vh * sc / 0.88 / 2) * 2;
+  RC.ctx = c.getContext('2d');
+  const stream = c.captureStream(30);
+  try { RC.mic = await navigator.mediaDevices.getUserMedia({ audio: true }); RC.mic.getAudioTracks().forEach(t => stream.addTrack(t)); } catch (_) { RC.mic = null; }
+  RC.chunks = []; RC.t0 = performance.now();
+  try { RC.rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4e6 }) : new MediaRecorder(stream); }
+  catch (_) { setMsg('Recording could not start', true); return; }
+  RC.rec.ondataavailable = e => { if (e.data && e.data.size) RC.chunks.push(e.data); };
+  RC.rec.onstop = () => {
+    const type = RC.rec.mimeType || mime || 'video/webm', ext = /mp4/.test(type) ? 'mp4' : 'webm';
+    const d = new Date(), pad = x => String(x).padStart(2, '0');
+    const name = `AI Lie Detector ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`;
+    RC.file = new File(RC.chunks, name, { type: type.split(';')[0] });
+    RC.rec = null; if (RC.mic) { RC.mic.getTracks().forEach(t => t.stop()); RC.mic = null; }
+    $('playBtn').classList.remove('rec'); $('playBtn').textContent = S.live ? 'REC' : 'PLAY';
+    $('saveSheet').hidden = false;
+  };
+  RC.rec.start(1000);
+  $('playBtn').classList.add('rec'); $('playBtn').textContent = 'STOP';
+  if (!RC.mic) setMsg('Recording without sound · microphone unavailable', true);
+}
+function stopRec(){ if (RC.rec && RC.rec.state !== 'inactive') RC.rec.stop(); }
+$('saveBtn').addEventListener('click', async () => {
+  const f = RC.file; if (!f) return;
+  try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'AI Lie Detector session' }); $('saveSheet').hidden = true; return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000); $('saveSheet').hidden = true;
+});
+$('discardBtn').addEventListener('click', () => { RC.file = null; $('saveSheet').hidden = true; });
 /* tap the video box: our own menu, Live camera first */
 const menu = $('menu');
 const openMenu = () => { menu.hidden = false; };
@@ -719,12 +898,12 @@ function loadFile(file){
   url = URL.createObjectURL(file);
   stopLive(true); resetSession();
   video.src = url; video.load();
-  setMsg('Loading clip'); startCaptions(file);
+  setMsg('Loading clip'); S.file = file; C.forFile = null; if (LIPON) { C.forFile = file; startCaptions(file); }
 }
 for (const id of ['filePick', 'fileStage', 'fileRec']) $(id).addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
 video.addEventListener('loadeddata', () => {
   S.loaded = true; clipNo++;
-  $('stage').classList.add('has'); $('playBtn').disabled = !!S.live; $('markBtn').disabled = false;
+  $('stage').classList.add('has'); $('playBtn').disabled = false; $('markBtn').disabled = false;
   $('hud').textContent = 'SUBJECT ' + String(clipNo).padStart(2, '0');
   setMsg();
   video.play().catch(() => setMsg(S.live ? 'Tap the video to start the camera' : 'Tap PLAY to start the reading', true));
@@ -739,7 +918,7 @@ video.addEventListener('ended', () => {
   $('playBtn').textContent = 'REPLAY'; drawOverlay(null); drawMouth(null);
 });
 $('playBtn').addEventListener('click', () => {
-  if (S.live) return;
+  if (S.live) { if (RC.rec) stopRec(); else startRec(); return; }
   if (video.ended) { setMsg(); video.currentTime = 0; }
   if (video.paused) video.play().catch(() => {}); else video.pause();
 });
